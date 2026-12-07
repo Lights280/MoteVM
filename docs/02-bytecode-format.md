@@ -198,7 +198,7 @@ Function 条目（32 字节）：
 - `name = 0xFFFFFFFF`，或指向一个 kind 为 String 的 CONST 条目。非匿名名称按 **String 内容**在 FUNCS 表内唯一；匿名条目不参与唯一性比较。
 - `entry + instr ≤ CODE 指令数`（使用 u64）。
 - 任意两个函数的指令区间 `[entry, entry + instr)` 不得重叠。
-- `flags` 仅 bit0 可置位；`reserved0/1/2` 必须为 0。
+- `flags` 仅 bit0 可置位；`reserved0/1/2` 必须为 0。bit0（exported）使该函数的 `(名称内容, arity)` 成为可供 `moteln` 跨模块解析的链接符号；加载与执行本身不读取该位。
 - `dbgOffset` 为 `0xFFFFFFFF`，或 8 字节对齐且指向 DEBUG 段内一个合法的函数调试块。
 - 函数最后一条指令必须是终止指令（`JMP`、`RET`、`HALT`、`TRAP`），由验证器 V62 检查。
 
@@ -257,6 +257,7 @@ Import 条目（8 字节）：
 
 - `name` 必须指向 String 常量，不允许 `0xFFFFFFFF`；名称按内容在 IMPORTS 表内唯一。
 - 宿主在加载时按 `(名称字节, arity)` 精确匹配并绑定导入函数；绑定失败则加载失败，不执行任何字节码。文件格式本身不存储函数指针。
+- 链接期 `moteln` 可以先把 IMPORTS 条目解析到其他输入中同名同 arity 的导出函数（FUNCS bit0），把对应 `HOSTCALL` 改写为 `CALL` 并从 IMPORTS 移除；未命中的条目仍按上述宿主绑定规则处理。`moteln --host NAME` 可强制某个名字保持宿主绑定。
 - `HOSTCALL` 的 16 位索引选择 IMPORTS 条目；验证器检查被调导入的 `arity ≤ 调用者 regcnt`。
 
 ### 4.7 DEBUG（id = 7）

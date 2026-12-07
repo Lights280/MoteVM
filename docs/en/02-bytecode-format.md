@@ -198,7 +198,7 @@ Validation rules:
 - `name = 0xFFFFFFFF`, or it references a CONST entry whose kind is String. Non-anonymous names must be unique **by String content** within FUNCS; anonymous entries do not participate in uniqueness.
 - `entry + instr ≤ CODE instruction count` (u64).
 - Instruction ranges `[entry, entry + instr)` of any two functions must not overlap.
-- Only bit0 of `flags` may be set; `reserved0/1/2` must be 0.
+- Only bit0 of `flags` may be set; `reserved0/1/2` must be 0. Bit0 (exported) makes the function's `(name content, arity)` a link-time symbol that `moteln` can resolve across modules; loading and execution never read this bit.
 - `dbgOffset` is either `0xFFFFFFFF` or an 8-byte-aligned offset of a valid function debug block inside DEBUG.
 - The last instruction of a function must be a terminator (`JMP`, `RET`, `HALT`, or `TRAP`), checked by verifier rule V62.
 
@@ -257,6 +257,7 @@ Import entry (8 bytes):
 
 - `name` must reference a String constant and may not be `0xFFFFFFFF`; names must be unique by content within IMPORTS.
 - At load time the host binds each import by exact `(name bytes, arity)` match. If binding fails, loading fails and no bytecode executes. The file format itself stores no function pointers.
+- At link time, `moteln` may first resolve an IMPORTS entry against an exported function (FUNCS bit0) with the same name and arity in another input, rewriting the matching `HOSTCALL` to `CALL` and removing the entry; unresolved entries still follow the host-binding rule above. `moteln --host NAME` forces a name to stay host-bound.
 - The 16-bit index of `HOSTCALL` selects an IMPORTS entry; the verifier checks that the imported `arity` is ≤ the caller's `regcnt`.
 
 ### 4.7 DEBUG (id = 7)

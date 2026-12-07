@@ -1114,7 +1114,8 @@ namespace BUILD
                                          "common/path.cpp", "common/text.cpp",
                                          "common/trap.cpp", "asm/assembler.cpp",
                                          "asm/emitter.cpp", "asm/lexer.cpp", "asm/parser.cpp",
-                                         "dis/disassembler.cpp"})
+                                         "dis/disassembler.cpp", "ir/lexer.cpp",
+                                         "ir/parser.cpp", "ir/lower.cpp", "link/link.cpp"})
                 {
                     const Path source = sharedInclude / pathFromText(file);
                     if (!fileExists(source))
@@ -1173,7 +1174,8 @@ namespace BUILD
                 {
                     if (name == "motevm")
                         target.links.push_back(TARGET_CORE);
-                    else if (name == "moteasm" || name == "motedis" || name == "motear")
+                    else if (name == "moteasm" || name == "motedis" || name == "motear" ||
+                             name == "moteln" || name == "moteir")
                         target.links.push_back(TARGET_TOOLS);
                 }
                 project.targets.push_back(std::move(target));

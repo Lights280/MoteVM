@@ -16,6 +16,8 @@
 | 编写 `.mta` 模块 | [self/moteasm.md](self/moteasm.md) → [01 · ISA 参考](01-isa.md) → [02 · MOTEBC 格式](02-bytecode-format.md) |
 | 使用命令行工具 | [05 · 工具链参考](05-toolchain.md) → [self/cli.md](self/cli.md) → [self/motedis.md](self/motedis.md) |
 | 打包/分发模块 | [07 · MTR 格式](07-mtr-format.md) → [05 · 工具链参考](05-toolchain.md) |
+| 链接多个模块 | [05 · 工具链参考](05-toolchain.md) → [self/moteln.md](self/moteln.md) |
+| 从 LLVM-IR 生成 Mote Assembly | [self/moteir.md](self/moteir.md) → [self/moteasm.md](self/moteasm.md) |
 | 从 C++ 嵌入运行时 | [03 · 运行时](03-runtime.md) → [04 · 嵌入 API](04-embedding-api.md) |
 | 构建/发布维护 | [06 · 构建与发布](06-build.md) → [08 · 限制](08-limits.md) |
 
@@ -28,13 +30,15 @@
 | [02 · MOTEBC 格式](02-bytecode-format.md) | `.mbc` 头部、段布局、校验规则 |
 | [03 · 运行时](03-runtime.md) | 加载/校验/执行流程、内存、钩子、错误码 |
 | [04 · 嵌入 API](04-embedding-api.md) | `Host`/`Core` 用法（内部、不稳定） |
-| [05 · 工具链参考](05-toolchain.md) | 各工具约定、CLI 设计、退出码、宿主 ABI |
+| [05 · 工具链参考](05-toolchain.md) | 各工具约定、CLI 设计、静态链接、退出码、宿主 ABI |
 | [06 · 构建与发布](06-build.md) | CMake 选项、目标、警告、版本策略 |
 | [07 · MTR 格式](07-mtr-format.md) | `.mtr` 归档布局与校验 |
 | [08 · 限制](08-limits.md) | 所有硬限制的权威表 |
 | [self/moteasm.md](self/moteasm.md) | `.mta` 汇编语言参考 |
 | [self/cli.md](self/cli.md) | `motevm` 完整 CLI、内置宿主函数、调试器 |
 | [self/motedis.md](self/motedis.md) | 规范化反汇编与 round-trip |
+| [self/moteln.md](self/moteln.md) | 静态链接规则、选项、诊断与示例 |
+| [self/moteir.md](self/moteir.md) | LLVM-IR 支持子集、降级规则、选项与诊断 |
 
 ## 稳定性
 
@@ -58,7 +62,7 @@
 ## 约定
 
 - 退出码：`0` 成功；`1` 用法错误；`2` 输入/校验错误；`3` 运行时陷阱（仅 `motevm`）；
-  `4` 内部或 I/O 错误。各工具细节见 [05 · 工具链参考](05-toolchain.md) §8.5。
+  `4` 内部或 I/O 错误。各工具细节见 [05 · 工具链参考](05-toolchain.md) §9.5。
 - 诊断信息写 stderr，程序/工具的正常数据写 stdout。
 - 所有输出不含时间戳或随机量，同一输入产生相同结果。
 - 源码中的 `docs/05`、`docs/06`、`docs/self/cli.md` 等简写引用对应本目录文件。

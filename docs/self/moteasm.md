@@ -88,6 +88,8 @@ foo.mta (UTF-8) --moteasm--> foo.mbc (MOTEBC 1.0) --motevm--> stdout/trap
 
 `#n` 形式的名称（`.import` / `.global` / `.func` / `.local`）必须引用 Const 区中的 String 常量；`.global` 的 init `#n` 则引用任意常量项。`.entry #n` 是 FUNCS 索引，不是常量索引。
 
+`.import` 声明的依赖在加载期默认绑定宿主函数；静态链接时，`moteln` 会先把其中同名同 arity、由其他输入导出（`.func ... flags=1`）的项改写为普通 `CALL`，未命中的才保留为宿主 import。详见 [moteln](moteln.md)。
+
 ### 3.2 声明顺序
 
 违反顺序报 `E018`。合法结构：
@@ -141,7 +143,7 @@ foo.mta (UTF-8) --moteasm--> foo.mbc (MOTEBC 1.0) --motevm--> stdout/trap
 - arity 范围 `0..16`（`E021`）；`regs` 范围 `1..256`（`E020`），或写 `auto`。
 - `auto` 把 `regs` 设为函数中实际使用的最大寄存器编号 + 1（也考虑 `.local` 的 slot），最小为 1；超过 256 报 `E020`。
 - 兼容形式 `.func <name> <regs>` 等价于 arity=0、regs 指定值。
-- `flags=` 只定义 bit0（exported）；其它位报 `E033`。
+- `flags=` 只定义 bit0（exported）；其它位报 `E033`。exported 使函数的 `(名称, arity)` 成为可供 `moteln` 跨模块解析的链接符号；导出名在 FUNCS 表内必须唯一，链接时跨输入重复导出会报 `E041`。
 - 函数体不能为空，最后一条指令必须是 `JMP`、`RET`、`TRAP` 或 `HALT`（`E019`）。
 - 省略 `.entry` 时入口函数索引为 0。`.entry` 的名称必须对应一个命名函数（`anonymous` 这个名称本身不可用，但可用 `#索引` 指向匿名函数），且目标 arity 必须为 0（`E026`）。
 - 函数按声明顺序进入 FUNCS 表；`entry_pc` 由前序函数长度累加得到。

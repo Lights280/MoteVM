@@ -2,8 +2,9 @@
 
 [简体中文](05-toolchain.md) | [English](en/05-toolchain.md)
 
-本文描述 MoteVM 0.1.0 当前实现的命令行工具：`moteasm`、`motedis`、`motevm`、`motear`，
-以及独立构建驱动 `builder`。所有选项与退出码以 `--help` 和当前源码为准；0.x 阶段选项可能调整。
+本文描述 MoteVM 0.1.0 当前实现的命令行工具：`moteasm`、`motedis`、`motevm`、`motear`、
+`moteln`、`moteir`，以及独立构建驱动 `builder`。所有选项与退出码以 `--help` 和当前源码为准；
+0.x 阶段选项可能调整。
 
 ## 1. 工具地图与数据流
 
@@ -13,12 +14,18 @@
 | `motedis` | 规范化反汇编器 | `.mbc` | canonical `.mta` 文本 |
 | `motevm` | 加载、校验并执行入口模块 | `.mbc`（入口 + 可选外部模块） | 脚本 stdout、诊断、trace、统计 |
 | `motear` | MTR 1.0 打包/检查/校验/解包 | `.mbc`、资源文件、`.mtr` | `.mtr` 归档或报告 |
+| `moteln` | 静态链接器 | 多个 `.mbc` | 合并后的单个 `.mbc` |
+| `moteir` | LLVM-IR 翻译器 | 文本 `.ll` | `.mta` 文本 |
 | `builder` | 项目构建驱动 | `src/` 源文件 | `build/<toolchain>-<arch>-<config>/bin/` |
 
 ```text
+hello.ll --moteir--> hello.mta --moteasm--> hello.mbc --motevm--> stdout / exit code
+
 hello.mta --moteasm--> hello.mbc --motevm--> stdout / exit code
                            |
                            +--motedis--> hello.canon.mta --moteasm--> hello.mbc   (RT-1)
+
+app.mbc + lib.mbc --moteln--> linked.mbc --motevm--> stdout / exit code
 
 hello.mbc + resources --motear pack--> app.mtr
 app.mtr --motear list | info | verify | unpack--> reports / unpacked directory
@@ -37,8 +44,8 @@ app.mtr --motear list | info | verify | unpack--> reports / unpacked directory
   `-oout.mbc`）。`builder` 同样支持（`-vn` = `-v -n`）。
 - `--` 结束选项解析；其后 token 一律按位置参数处理。
 - `--help`、`--version` 写 **stdout** 并 exit 0，命中后不再处理其余参数。
-- `moteasm` 与 `motedis` 的选项可位于位置参数之前或之后；`motear` 要求子命令是第一个参数，
-  选项位于子命令之后；`motevm` 的 extern 选项必须位于入口模块之前（见 §8.4）。
+- `moteasm`、`motedis`、`moteln` 与 `moteir` 的选项可位于位置参数之前或之后；`motear` 要求
+  子命令是第一个参数，选项位于子命令之后；`motevm` 的 extern 选项必须位于入口模块之前（见 §9.4）。
 - 单独的 `-` 只在 `moteasm`/`motedis` 中表示 stdin 或 stdout，不作为选项。
 
 ### 2.2 诊断
@@ -54,6 +61,8 @@ app.mtr --motear list | info | verify | unpack--> reports / unpacked directory
 | `motedis` | `motedis: <path>: error: <message>`；告警 `motedis: warning: <message>` |
 | `motevm` | `error: <message>` / `note: <message>`（无工具前缀） |
 | `motear` | `motear: <file>: <message>` 或 `motear: <具体错误>` |
+| `moteln` | `moteln: error: <code>: <message>`，末尾 `moteln: N error(s), M warning(s)` |
+| `moteir` | `moteir: [path:line:col: ]error: <code>: <message>`，末尾 `moteir: N error(s), M warning(s)` |
 | `builder` | `error: <message>`，用法错误打印到 stderr |
 
 示例：
@@ -81,12 +90,12 @@ motedis: bad.mbc: error: invalid header, section table or checksum
 |---|---|
 | `0` | 成功 |
 | `1` | 用法错误（选项、参数、互斥组合、输入=输出） |
-| `2` | 输入/校验错误（文件不可读、格式非法、汇编诊断、import 未链接） |
+| `2` | 输入/校验错误（文件不可读、格式非法、汇编诊断、import 未链接、`moteln` 链接错误） |
 | `3` | 运行时陷阱（仅 `motevm`；`motear` 用于 I/O 错误） |
 | `4` | 内部/环境错误（自检失败、写入失败、不变量错误） |
 
 `builder` 使用另一套退出码：`0` 成功、`1` 构建失败、`2` 用法、`3` 环境/工具链。
-逐工具细节见 §8.5。
+逐工具细节见 §9.5。
 
 ## 3. moteasm
 
@@ -99,7 +108,7 @@ motedis: bad.mbc: error: invalid header, section table or checksum
 - `--listing FILE` 写文本 listing；`--max-errors N` 控制保留的诊断数量（默认 20，0 = 不限制
   请求但内部最多保留 1000 条，范围 0..100000）。
 - `--warn-as-error` 把警告升级为失败。
-- `--check-roundtrip` 在内存中反汇编并重新汇编，比较字节（见 §9）。
+- `--check-roundtrip` 在内存中反汇编并重新汇编，比较字节（见 §10）。
 
 ## 4. motedis
 
@@ -109,7 +118,7 @@ motedis: bad.mbc: error: invalid header, section table or checksum
 - 默认写 stdout；`-o FILE` 原子写文件，`-o -` 写 stdout。
 - `--no-debug` 省略 `.loc`/`.local`，因此不保证字节级往返。
 - `--annotate` 在每条指令后追加 `; pc=<绝对字节偏移>`，仅用于调试。
-- `--check-roundtrip` 在内存中重新汇编并比较字节（见 §9）。
+- `--check-roundtrip` 在内存中重新汇编并比较字节（见 §10）。
 - 详细规则见 [self/motedis.md](self/motedis.md)。
 
 ## 5. motevm
@@ -121,6 +130,7 @@ motevm [extern_parameters] <entry_mbc_module> [ext_mbc_modules] [intern_paramete
 ```
 
 - 只执行入口模块；入口之后连续的 `.mbc` token（大小写不敏感）作为外部模块加载，仅贡献常量池，不执行。
+  需要跨模块调用时，先用 `moteln` 在链接期合并（见 §8）。
 - 其余 token 是预留给脚本的 intern 参数，当前解析后忽略。
 - `-s/--status` 在结束后把确定性统计写 stderr；`-d/--debug` 输出模块与停机摘要。
 - `-i`/`--step`/`--break`/`--trace` 安装调试钩子；REPL 从 stdin 读命令，提示与结果写 stderr。
@@ -325,9 +335,34 @@ builder clean | rebuild | self | doctor | targets | help
 退出码：`0` 成功、`1` 构建失败、`2` 用法、`3` 环境/工具链。构建细节见
 [06 · 构建与发布](06-build.md)。
 
-## 8. CLI 设计
+## 8. moteln
 
-### 8.1 共同约定
+`moteln` 把多个 MOTEBC 1.0 模块（`.mbc`）在链接期合并成一个普通模块。它复用调用方的
+`.import name arity` 声明：若另一个输入导出了同名同 arity 的函数（FUNCS bit0），对应的
+`HOSTCALL` 会被改写成 `CALL`，并从 IMPORTS 表移除。输出仍是标准 MOTEBC 1.0，`motevm`
+不需要改动。
+
+```text
+moteln [options] <input.mbc>...
+```
+
+- 输入按命令行顺序合并；第一个输入提供默认入口和默认 META。
+- `-o/--output FILE` 必填；`-` 写 stdout。输出与任一输入同路径 ⇒ 用法错误。
+- `--entry NAME` 选择合并后唯一且 arity 为 0 的入口函数；缺省使用第一个输入的入口。
+- `--module-name NAME` 覆盖 META 模块名；其余 META 继承第一个输入。
+- `--no-debug` 省略 DEBUG 段。
+- `--host NAME` 强制该 import 保持宿主绑定，可重复。
+- `--allow-const-shift` 允许 `const_addr`/`const_len` 的常量索引发生移位（默认只在索引确实移位时报 `E043`）。
+- 重复导出名、import/export arity 冲突、跨输入同名 import 不同 arity ⇒ 链接失败。
+- 非导出函数/全局跨输入重名时，后出现的项匿名化（仅元数据）。
+- 输出写入前会重新用 `Parse`/验证器自检；失败不落盘。
+
+退出码：`0` 成功、`1` 用法、`2` 输入或链接错误、`4` 内部或 I/O 错误。
+完整规则、诊断码与示例见 [self/moteln.md](self/moteln.md)。
+
+## 9. CLI 设计
+
+### 9.1 共同约定
 
 - 工具名即可执行文件名；Windows 下带 `.exe`。
 - `--help`/`--version` 写 stdout、exit 0。
@@ -337,7 +372,7 @@ builder clean | rebuild | self | doctor | targets | help
 - 共享机械层位于 `src/include/common/`（`TOOL` 命名空间），只处理选项匹配/取值、版本与
   usage 头；各工具的选项、帮助文本和位置参数规则保持独立。
 
-### 8.2 `moteasm`
+### 9.2 `moteasm`
 
 ```text
 moteasm [options] <input.mta>
@@ -358,7 +393,7 @@ moteasm [options] <input.mta>
 - `input` 与 `-o`（均非 stdio token）为同一路径 ⇒ exit 1。
 - 成功时 stdout 无输出。
 
-### 8.3 `motedis`
+### 9.3 `motedis`
 
 ```text
 motedis [options] <input.mbc>
@@ -377,7 +412,7 @@ motedis [options] <input.mbc>
 - 输入与输出为同一路径（均非 stdio token）⇒ exit 1。
 - 非法模块 ⇒ exit 2，不写输出。
 
-### 8.4 `motevm`
+### 9.4 `motevm`
 
 ```text
 motevm [extern_parameters] <entry_mbc_module> [ext_mbc_modules] [intern_parameters]
@@ -407,7 +442,7 @@ motevm [extern_parameters] <entry_mbc_module> [ext_mbc_modules] [intern_paramete
 - `--break`、`--trace-file` 缺值/空值，`--trace`、`--trace-limit` 取值非法 ⇒ exit 1。
 - `-w DIR` 原样取下一个 token；缺值或 `--workspace=` 空值 ⇒ exit 1。
 
-### 8.5 输出与退出码
+### 9.5 输出与退出码
 
 | 工具 | stdout | stderr |
 |---|---|---|
@@ -434,7 +469,7 @@ error: trap 3 (TRAP) at pc=8
 其中 `pc` 是执行统计的 `lastPc`；`-d` 的停机上下文使用出错指令地址 `errorPc`（见
 [self/cli.md](self/cli.md) §7）。
 
-### 8.6 内置宿主函数
+### 9.6 内置宿主函数
 
 CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，arity 必须与 `.import` 声明一致。
 
@@ -465,7 +500,7 @@ CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，a
 未给出 `-w` 时引用 `file.*` 的模块在加载期失败（import 未链接，exit 2）。完整参数语义、
 副作用与错误码见 [self/cli.md](self/cli.md) §10；stdout 行缓冲并在每次 `print*` 后 flush。
 
-### 8.7 stdio ABI 与负错误码
+### 9.7 stdio ABI 与负错误码
 
 当前 ABI 是**过渡实现**：寄存器是 32-bit 原始值，没有 `Value`/`String`，字节串以
 `(address, length)` 指向 4 GiB 线性内存。地址来自 `const_addr`（常量池）或 `mem_alloc`
@@ -495,7 +530,7 @@ CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，a
 当前 CLI **没有** `io.*` 导入；stdio 能力即上表中的 `print`/`print_str`/`eprint_str`。
 该 ABI 会随值模型演进调整；文档与 `.import` 以当前 `--help`/源码为准。
 
-### 8.8 工作区与能力模型
+### 9.8 工作区与能力模型
 
 `-w/--workspace DIR` 是 `motevm` 唯一的目录授权：
 
@@ -511,7 +546,7 @@ CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，a
   `file.*`。
 - 每个模块路径在打开前解析；越界 ⇒ exit 2，且不执行任何字节码。
 
-## 9. 往返保证
+## 10. 往返保证
 
 | 级别 | 条件 | 验证方式 |
 |---|---|---|
@@ -526,3 +561,25 @@ CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，a
 - 非规范布局（FUNCS 顺序不同于 CODE 顺序）或名称回退（非标识符/重复字符串常量）会在
   stderr 告警；此时 RT-1 不保证。
 - `--annotate` 不是 canonical 文本，不能参与往返。
+
+## 11. moteir
+
+`moteir` 把文本 LLVM-IR（`.ll`）翻译成 Mote Assembly（`.mta`），再由 `moteasm` 汇编。
+它不链接 LLVM，解析器与降级器都是仓库内的 C++20 代码，零第三方依赖。
+
+```text
+moteir [options] <input.ll>
+```
+
+- 输入面向 **32 位指针、`-O0`** 的 clang 输出（`clang --target=i386-unknown-none -S -emit-llvm -O0`）；
+  `p:64:64` 的 datalayout 直接报 `E050`。
+- 支持 `i1/i8/i16/i32`、`float`、32 位指针、控制流、直接调用、`alloca/load/store/GEP`、全局/字符串、
+  `phi/select/switch`、`memcpy/memset/memmove` 辅助例程。拒绝 `i64/f64`、向量、按值聚合、
+  间接调用、varargs、原子操作与异常。
+- 默认输出为输入扩展名替换成 `.mta`；`-o -` 写 stdout。`--entry NAME` 选择入口（默认 `main`），
+  `--module-name NAME` 覆盖 META 模块名。
+- 写出前用 `ASM::assemble` 自检；自检失败 exit 4（`E058`），分支超范围映射为 `E055`（exit 2）。
+- `const_addr`/`mem_alloc` 是 CLI 或嵌入方注册的宿主函数；可写全局依赖当前“常量内存可写”行为。
+
+退出码：`0` 成功、`1` 用法、`2` 输入/翻译错误、`4` 内部或 I/O 错误。
+支持矩阵、降级规则、诊断码与示例见 [self/moteir.md](self/moteir.md)。

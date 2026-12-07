@@ -89,6 +89,8 @@ An unknown escape, an unterminated string, or an invalid `\x` / `\u{}` reports `
 
 A `#n` name (`.import` / `.global` / `.func` / `.local`) must reference a String constant in the Const section; a `.global` init `#n` references any constant entry. `.entry #n` is a FUNCS index, not a constant index.
 
+An `.import` dependency is host-bound by default at load time. During static linking, `moteln` first rewrites entries with the same name and arity that another input exports (`.func ... flags=1`) into ordinary `CALL`s; only unmatched entries remain host imports. See [moteln](moteln.md).
+
 ### 3.2 Declaration Order
 
 Violations report `E018`. The legal structure is:
@@ -142,7 +144,7 @@ The two modes cannot be mixed (`E016`):
 - arity is `0..16` (`E021`); `regs` is `1..256` (`E020`) or `auto`.
 - `auto` sets `regs` to the highest register number actually used plus one (also considering `.local` slots), with a minimum of 1; values above 256 report `E020`.
 - The compatibility form `.func <name> <regs>` is equivalent to arity=0 with the given regs.
-- `flags=` defines only bit0 (exported); any other bit reports `E033`.
+- `flags=` defines only bit0 (exported); any other bit reports `E033`. Exported makes the function's `(name, arity)` a link symbol that `moteln` can resolve across modules; exported names must be unique within FUNCS, and duplicate exports across inputs report `E041` at link time.
 - A function body cannot be empty, and its last instruction must be `JMP`, `RET`, `TRAP`, or `HALT` (`E019`).
 - When `.entry` is omitted, the entry function index is 0. An `.entry` name must correspond to a named function (the name `anonymous` itself is unusable, but `#index` can point at an anonymous function), and the target arity must be 0 (`E026`).
 - Functions enter the FUNCS table in declaration order; `entry_pc` is the running sum of preceding function lengths.

@@ -73,6 +73,7 @@ Host::error() / Core::error()           Read the final status
 - 必须在所有 `load()` 之后、第一次 `runModule()` 之前调用 `initMemory()`。`initMemory()` 每次都会新建 `Memory` 并从头播种，不会为之后加载的模块补种常量。
 - `Parse::parse()` 内部运行 `PARSE::Verifier`；因此 `Host` 交给 `Core` 的模块总是已验证。直接使用 `Core` 的调用者自行负责这一点（见 §4.2）。
 - `Host::run()` 按加载顺序运行每个模块的入口。CLI 只运行入口模块，因此使用 `runModule(0)`。
+- 运行时没有跨模块调用解析；需要模块间调用时，先用 `moteln` 在加载前把 `.mbc` 合并（见 [moteln](self/moteln.md)）。
 - `Host::loadBytes(span, displayName)` 与 `load(path)` 走同一条 `Parse`/`bindImports` 路径，只是模块字节来自内存；`.mtr` 入口用它装载归档内的 module 条目。
 
 ### 2.2 Host 与 Core 的关系

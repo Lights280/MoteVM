@@ -12,15 +12,21 @@ MoteVM is a self-contained register-based virtual machine and toolchain:
 | `motevm` | `.mbc` module or `.mtr` archive | program output |
 | `motedis` | `.mbc` module | canonical `.mta` text |
 | `motear` | `.mbc`/resource files | `.mtr` archive |
+| `moteln` | multiple `.mbc` modules | one merged `.mbc` |
+| `moteir` | textual LLVM IR (`.ll`) | `.mta` text |
 | `builder` | source tree | build products without CMake |
 
 Dataflow:
 
 ```text
+hello.ll ──moteir──▶ hello.mta ──moteasm──▶ hello.mbc ──motevm──▶ output
+
 hello.mta ──moteasm──▶ hello.mbc ──motevm──▶ output
                            │
                            ├──motedis──▶ canonical .mta
                            └──motear───▶ hello.mtr
+
+app.mbc + lib.mbc ──moteln──▶ linked.mbc ──motevm──▶ output
 ```
 
 The current ISA is a 32-bit register-based instruction set; see
@@ -48,6 +54,7 @@ Executables are written to `build/cmake/<toolchain>-<arch>-<config>/bin/`, for e
 ```text
 build/cmake/clang-x64-release/bin/moteasm
 build/cmake/clang-x64-release/bin/motevm
+build/cmake/clang-x64-release/bin/moteln
 ```
 
 The rest of this page uses `B` for that directory:
@@ -109,12 +116,14 @@ $B/motedis hello.mbc                              # disassemble
 $B/motear pack -o hello.mtr --module hello.mbc    # package
 $B/motear list hello.mtr --verify                 # list and verify
 $B/motear verify hello.mtr --strict               # strict verification
+$B/moteln app.mbc lib.mbc -o linked.mbc           # statically link modules
 ```
 
 ## 6. Next steps
 
 - Learn `.mta` syntax: [self/moteasm.md](self/moteasm.md)
 - Understand instruction semantics: [01 · ISA Reference](01-isa.md)
+- Link multiple modules: [self/moteln.md](self/moteln.md)
 - See all CLI options and exit codes: [05 · Toolchain Reference](05-toolchain.md)
 - Call the runtime from C++: [04 · Embedding API](04-embedding-api.md)
 - Look up hard limits: [08 · Limits](08-limits.md)

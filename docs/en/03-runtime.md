@@ -73,6 +73,7 @@ Rules:
 - All `load()` calls must complete before `runModule()`, and `initMemory()` must be called first. Every `initMemory()` creates a new `Memory` and seeds it from scratch; it does not seed constants for modules loaded later.
 - `Parse::parse()` runs `PARSE::Verifier` internally; therefore every module `Host` hands to `Core` is verified. Callers that use `Core` directly are responsible for this themselves (see §4.2).
 - `Host::run()` runs the entry of every loaded module in load order. The CLI runs only the entry module, so it uses `runModule(0)`.
+- There is no runtime cross-module call resolution; merge the `.mbc` files with `moteln` before loading (see [moteln](self/moteln.md)).
 - `Host::loadBytes(span, displayName)` takes the same `Parse`/`bindImports` path as `load(path)`, with the module bytes coming from memory; a `.mtr` entry uses it to load module entries from the archive.
 
 ### 2.2 Host and Core relationship

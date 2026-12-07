@@ -3,8 +3,8 @@
 [简体中文](../05-toolchain.md) | [English](05-toolchain.md)
 
 This document describes the command-line tools implemented by MoteVM 0.1.0: `moteasm`, `motedis`,
-`motevm`, `motear`, and the standalone build driver `builder`. Options and exit codes follow the
-current `--help` output and source code; 0.x options may change.
+`motevm`, `motear`, `moteln`, `moteir`, and the standalone build driver `builder`. Options and exit
+codes follow the current `--help` output and source code; 0.x options may change.
 
 ## 1. Tool Map and Dataflow
 
@@ -14,12 +14,18 @@ current `--help` output and source code; 0.x options may change.
 | `motedis` | Canonical disassembler | `.mbc` | canonical `.mta` text |
 | `motevm` | Load, verify and run the entry module | `.mbc` (entry + optional external modules) | script stdout, diagnostics, trace, stats |
 | `motear` | MTR 1.0 pack/inspect/verify/unpack | `.mbc`, resource files, `.mtr` | `.mtr` archive or reports |
+| `moteln` | Static linker | multiple `.mbc` modules | one merged `.mbc` |
+| `moteir` | LLVM-IR translator | textual `.ll` | `.mta` text |
 | `builder` | Project build driver | sources under `src/` | `build/<toolchain>-<arch>-<config>/bin/` |
 
 ```text
+hello.ll --moteir--> hello.mta --moteasm--> hello.mbc --motevm--> stdout / exit code
+
 hello.mta --moteasm--> hello.mbc --motevm--> stdout / exit code
                            |
                            +--motedis--> hello.canon.mta --moteasm--> hello.mbc   (RT-1)
+
+app.mbc + lib.mbc --moteln--> linked.mbc --motevm--> stdout / exit code
 
 hello.mbc + resources --motear pack--> app.mtr
 app.mtr --motear list | info | verify | unpack--> reports / unpacked directory
@@ -38,9 +44,9 @@ C++ compiler without reading `CMakeLists.txt` (see [06 · Build and Release](06-
   the bundle (`-go out.mbc`, `-oout.mbc`). `builder` supports this too (`-vn` = `-v -n`).
 - `--` ends option parsing; every following token is positional.
 - `--help` and `--version` write to **stdout** and exit 0; no further arguments are processed.
-- `moteasm` and `motedis` accept options before or after positional arguments; `motear` requires
-  the subcommand first, with options after it; `motevm` extern options must appear before the entry
-  module (see §8.4).
+- `moteasm`, `motedis`, `moteln` and `moteir` accept options before or after positional arguments;
+  `motear` requires the subcommand first, with options after it; `motevm` extern options must appear
+  before the entry module (see §9.4).
 - A bare `-` means stdin or stdout only in `moteasm`/`motedis`; it is not an option.
 
 ### 2.2 Diagnostics
@@ -57,6 +63,8 @@ with ` (did you mean '<option>'?)` when a close option is known, followed by the
 | `motedis` | `motedis: <path>: error: <message>`; warnings use `motedis: warning: <message>` |
 | `motevm` | `error: <message>` / `note: <message>` (no tool prefix) |
 | `motear` | `motear: <file>: <message>` or `motear: <specific error>` |
+| `moteln` | `moteln: error: <code>: <message>`, followed by `moteln: N error(s), M warning(s)` |
+| `moteir` | `moteir: [path:line:col: ]error: <code>: <message>`, followed by `moteir: N error(s), M warning(s)` |
 | `builder` | `error: <message>`; usage errors are printed to stderr |
 
 Examples:
@@ -87,12 +95,12 @@ motedis: bad.mbc: error: invalid header, section table or checksum
 |---|---|
 | `0` | Success |
 | `1` | Usage error (option, argument, mutually exclusive combination, input=output) |
-| `2` | Input/verification error (unreadable file, invalid format, assembly diagnostics, unlinked import) |
+| `2` | Input/verification error (unreadable file, invalid format, assembly diagnostics, unlinked import, `moteln` link errors) |
 | `3` | Runtime trap (only `motevm`; `motear` uses it for I/O errors) |
 | `4` | Internal/environment error (self-check failure, write failure, invariant error) |
 
 `builder` uses a different scheme: `0` success, `1` build failure, `2` usage, `3`
-environment/toolchain. Per-tool details are in §8.5.
+environment/toolchain. Per-tool details are in §9.5.
 
 ## 3. moteasm
 
@@ -107,7 +115,7 @@ diagnostic codes are documented in [self/moteasm.md](self/moteasm.md),
 - `--listing FILE` writes a text listing; `--max-errors N` limits retained diagnostics (default 20,
   0 = unlimited request but at most 1000 records are stored, range 0..100000).
 - `--warn-as-error` turns warnings into failures.
-- `--check-roundtrip` disassembles and re-assembles in memory and compares bytes (see §9).
+- `--check-roundtrip` disassembles and re-assembles in memory and compares bytes (see §10).
 
 ## 4. motedis
 
@@ -117,7 +125,7 @@ diagnostic codes are documented in [self/moteasm.md](self/moteasm.md),
 - The default output is stdout; `-o FILE` writes atomically, `-o -` writes stdout.
 - `--no-debug` omits `.loc`/`.local`, so byte-level round-trip is not guaranteed.
 - `--annotate` appends `; pc=<absolute byte offset>` to each instruction; debug use only.
-- `--check-roundtrip` re-assembles in memory and compares bytes (see §9).
+- `--check-roundtrip` re-assembles in memory and compares bytes (see §10).
 - Detailed rules are in [self/motedis.md](self/motedis.md).
 
 ## 5. motevm
@@ -130,6 +138,7 @@ motevm [extern_parameters] <entry_mbc_module> [ext_mbc_modules] [intern_paramete
 
 - Only the entry module runs. Consecutive `.mbc` tokens after it (case-insensitive suffix) are
   loaded as external modules; they contribute constants only and are not executed.
+  For cross-module calls, merge the modules at link time with `moteln` (see §8).
 - Remaining tokens are intern parameters reserved for scripts; they are parsed and currently
   ignored.
 - `-s/--status` writes deterministic statistics to stderr after the run; `-d/--debug` prints module
@@ -341,9 +350,37 @@ builder clean | rebuild | self | doctor | targets | help
 Exit codes: `0` success, `1` build failure, `2` usage, `3` environment/toolchain. See
 [06 · Build and Release](06-build.md) for build details.
 
-## 8. CLI Design
+## 8. moteln
 
-### 8.1 Common Conventions
+`moteln` merges several MOTEBC 1.0 modules (`.mbc`) into one ordinary module at link time. It
+reuses the caller's `.import name arity` declarations: when another input exports a function with
+the same name and arity (FUNCS bit0), the matching `HOSTCALL` is rewritten to `CALL` and removed
+from IMPORTS. The output is still standard MOTEBC 1.0 and `motevm` needs no changes.
+
+```text
+moteln [options] <input.mbc>...
+```
+
+- Inputs merge in command-line order; the first input supplies the default entry and META.
+- `-o/--output FILE` is required; `-` writes stdout. Output equal to any input is a usage error.
+- `--entry NAME` selects the unique merged function with that name and arity 0; otherwise the first
+  input's entry is used.
+- `--module-name NAME` overrides the META module name; other META keys come from the first input.
+- `--no-debug` omits the DEBUG section.
+- `--host NAME` keeps that import host-bound (repeatable).
+- `--allow-const-shift` accepts shifted `const_addr`/`const_len` constant indices (by default `E043` fires only when the indices actually shift).
+- Duplicate exports, import/export arity conflicts, and the same import name with conflicting
+  arities across inputs fail the link.
+- Duplicate non-exported function/global names keep the first name; later ones are anonymized
+  (metadata only).
+- The emitted image is re-checked with `Parse`/the verifier before it is written.
+
+Exit codes: `0` success, `1` usage, `2` input or link error, `4` internal or I/O error.
+See [self/moteln.md](self/moteln.md) for the full rules, diagnostic codes, and an example.
+
+## 9. CLI Design
+
+### 9.1 Common Conventions
 
 - The tool name is the executable name; Windows adds `.exe`.
 - `--help`/`--version` write stdout and exit 0.
@@ -356,7 +393,7 @@ Exit codes: `0` success, `1` build failure, `2` usage, `3` environment/toolchain
   option matching/values, version lines, and usage headers; each tool keeps its own options, help
   text, and positional rules.
 
-### 8.2 `moteasm`
+### 9.2 `moteasm`
 
 ```text
 moteasm [options] <input.mta>
@@ -377,7 +414,7 @@ moteasm [options] <input.mta>
 - `input` and `-o` (both non-stdio tokens) naming the same path exits 1.
 - stdout is empty on success.
 
-### 8.3 `motedis`
+### 9.3 `motedis`
 
 ```text
 motedis [options] <input.mbc>
@@ -396,7 +433,7 @@ motedis [options] <input.mbc>
 - Input and output naming the same path (both non-stdio tokens) exits 1.
 - An invalid module exits 2 and writes no output.
 
-### 8.4 `motevm`
+### 9.4 `motevm`
 
 ```text
 motevm [extern_parameters] <entry_mbc_module> [ext_mbc_modules] [intern_parameters]
@@ -429,7 +466,7 @@ Positional rules:
   and an empty `--workspace=` exit 1.
 - `-w DIR` takes the next token verbatim; a missing value or an empty `--workspace=` exits 1.
 
-### 8.5 Output and Exit Codes
+### 9.5 Output and Exit Codes
 
 | Tool | stdout | stderr |
 |---|---|---|
@@ -456,7 +493,7 @@ error: trap 3 (TRAP) at pc=8
 `pc` here is the execution `lastPc`; the `-d` stop context uses the faulting instruction address
 `errorPc` (see [self/cli.md](self/cli.md) §7).
 
-### 8.6 Built-in Host Functions
+### 9.6 Built-in Host Functions
 
 The CLI registers these host functions before loading modules. Names match byte-exactly and the
 arity must match the `.import` declaration.
@@ -489,7 +526,7 @@ Without `-w`, a module that imports `file.*` fails at load time (unlinked import
 argument semantics, side effects, and error codes are in [self/cli.md](self/cli.md) §10. stdout is
 line-buffered and flushed after every `print*`.
 
-### 8.7 stdio ABI and Negative Error Codes
+### 9.7 stdio ABI and Negative Error Codes
 
 The current ABI is **transitional**: registers are raw 32-bit values with no `Value`/`String`, and
 byte strings are passed as `(address, length)` pairs into the 4 GiB linear memory. Addresses come
@@ -521,7 +558,7 @@ The current CLI has **no** `io.*` imports; the stdio capability is exactly `prin
 `eprint_str` above. This ABI will change with the value model; `.import` declarations and
 documentation follow the current `--help` and source.
 
-### 8.8 Workspace and Capability Model
+### 9.8 Workspace and Capability Model
 
 `-w/--workspace DIR` is `motevm`'s only directory grant:
 
@@ -540,7 +577,7 @@ documentation follow the current `--help` and source.
   write paths are `--trace-file` and `file.*`.
 - Each module path is resolved before it is opened; an escape exits 2 and no bytecode runs.
 
-## 9. Round-Trip Guarantees
+## 10. Round-Trip Guarantees
 
 | Level | Condition | Verification |
 |---|---|---|
@@ -557,3 +594,30 @@ documentation follow the current `--help` and source.
 - Non-canonical layout (FUNCS order differs from CODE order) or name fallback (non-identifier or
   duplicate string constant) produces a stderr warning; RT-1 is not guaranteed in that case.
 - `--annotate` is not canonical text and cannot participate in round-trip.
+
+## 11. moteir
+
+`moteir` translates textual LLVM IR (`.ll`) into Mote Assembly (`.mta`), which `moteasm` then
+assembles. It does not link LLVM; the parser and lowerer are in-repo C++20 with zero third-party
+dependencies.
+
+```text
+moteir [options] <input.ll>
+```
+
+- Input targets **32-bit pointers and `-O0`** clang output
+  (`clang --target=i386-unknown-none -S -emit-llvm -O0`); a `p:64:64` datalayout reports `E050`.
+- Supports `i1/i8/i16/i32`, `float`, 32-bit pointers, control flow, direct calls,
+  `alloca/load/store/GEP`, globals/strings, `phi/select/switch`, and generated
+  `memcpy/memset/memmove` helpers. It rejects `i64/f64`, vectors, by-value aggregates, indirect
+  calls, varargs, atomics and exceptions.
+- The default output replaces the input extension with `.mta`; `-o -` writes stdout. `--entry NAME`
+  selects the entry (default `main`); `--module-name NAME` overrides the META module name.
+- The generated text is validated with `ASM::assemble` before writing; a self-check failure exits 4
+  (`E058`), and an out-of-range branch maps to `E055` (exit 2).
+- `const_addr`/`mem_alloc` are host functions registered by the CLI or embedder; writable globals
+  depend on the current behavior that constant memory is writable.
+
+Exit codes: `0` success, `1` usage, `2` input/translation error, `4` internal or I/O error.
+See [self/moteir.md](self/moteir.md) for the support matrix, lowering rules, diagnostic codes and an
+example.

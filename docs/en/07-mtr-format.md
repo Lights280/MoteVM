@@ -203,7 +203,7 @@ When validating a module, the reader uses the same parser and verifier as for a 
 
 - The archive is validated as a container first, then every module entry goes through the MOTEBC parser/verifier; any failure rejects the whole package without executing anything (fail-closed).
 - Entry selection: `--entry NAME` first, then manifest key 3, otherwise the package must contain exactly one module.
-- The entry module is loaded and executed first; the other modules are only loaded (and their imports bound), not executed. A `.mtr` cannot be combined with external `.mbc` modules on the command line.
+- The entry module is loaded and executed first; the other modules are only loaded (and their imports bound), not executed. A `.mtr` cannot be combined with external `.mbc` modules on the command line. For cross-module calls, merge the relevant `.mbc` files with `moteln` at link time before packing or running.
 - Only when the entry is a `.mtr` are the read-only host functions `asset.has` / `asset.size` / `asset.read` registered. They match exact names and expose only `kind = resource` entries; module bytes and the manifest are unreadable. A loose `.mbc` that imports these names fails at load time with `UNLINKED_IMPORT` (ADR-033).
 - Host ABI, error codes and capability gating are in [self/cli.md](self/cli.md) §10.
 

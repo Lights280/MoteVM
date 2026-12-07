@@ -12,7 +12,7 @@ MoteVM is a self-contained virtual machine and toolchain written in C++20. It ta
 
 ## Components
 
-MoteVM ships four command-line tools plus a standalone build driver:
+MoteVM ships six command-line tools plus a standalone build driver:
 
 | Tool | Purpose |
 | --- | --- |
@@ -20,17 +20,21 @@ MoteVM ships four command-line tools plus a standalone build driver:
 | `motevm` | Virtual machine: loads, verifies and runs `.mbc` modules |
 | `motedis` | Disassembler: `.mbc` -> canonical `.mta` text |
 | `motear` | Archive tool: pack, list, inspect, verify and unpack `.mtr` |
+| `moteln` | Static linker: merges several `.mbc` modules into one |
+| `moteir` | LLVM-IR translator: textual `.ll` -> `.mta` |
 | `builder` | Standalone build driver; builds the whole project without CMake |
 
 ## Repository layout
 
 | Path | Description |
 | --- | --- |
-| `src/include/` | Shared code: `motevm_core` (module loading/verification/disassembly, MTR reader), `motevm_tools` (assembler and tooling infrastructure) |
+| `src/include/` | Shared code: `motevm_core` (module loading/verification/disassembly, MTR reader), `motevm_tools` (assembler, LLVM-IR translator, static linker and tooling infrastructure) |
 | `src/motevm/` | VM runtime, memory management, host interface and debugger |
 | `src/moteasm/` | Assembler: `.mta` source -> `.mbc` |
 | `src/motedis/` | Disassembler: `.mbc` -> canonical `.mta` text |
 | `src/motear/` | Archive tool: pack, list, verify and unpack `.mtr`; MTR writer (module-private) |
+| `src/moteln/` | Static linker: several `.mbc` -> one `.mbc` (link logic in `src/include/link/`) |
+| `src/moteir/` | LLVM-IR translator: textual `.ll` -> `.mta` (parser/lowerer in `src/include/ir/`) |
 | `src/builder/` | Standalone build driver; can build the whole project outside CMake |
 | `tests/` | Local CTest suite (not tracked): parser, verifier, round-trip, archive, runtime, CLI; lives in `deepseek-cache/tests/` here |
 | `docs/` | User documentation: quick start, ISA, bytecode/archive formats, toolchain, build and limits |
@@ -111,11 +115,14 @@ motedis hello.mbc                             # disassemble to canonical text
 motear pack -o hello.mtr --module hello.mbc   # package
 motevm hello.mtr                              # run the archive entry directly
 motear list hello.mtr --verify                # list and verify an archive
+moteln app.mbc lib.mbc -o linked.mbc          # statically link several modules
+moteir foo.ll -o foo.mta                      # LLVM-IR -> Mote Assembly (32-bit pointers, -O0)
 ```
 
 `.mta` syntax is documented in [docs/en/self/moteasm.md](docs/en/self/moteasm.md),
-instruction semantics in [docs/en/01-isa.md](docs/en/01-isa.md), and the full tool
-reference in [docs/en/05-toolchain.md](docs/en/05-toolchain.md).
+instruction semantics in [docs/en/01-isa.md](docs/en/01-isa.md), static linking in
+[docs/en/self/moteln.md](docs/en/self/moteln.md), and the full tool reference in
+[docs/en/05-toolchain.md](docs/en/05-toolchain.md).
 
 ### `motevm` common options
 
@@ -171,6 +178,8 @@ builder clean    # remove builder outputs (never CMake files)
 | `moteasm` | `0` success, `1` usage, `2` input/source error, `4` internal or I/O error |
 | `motedis` | `0` success, `1` usage, `2` input/verify error, `4` internal or I/O error |
 | `motear` | `0` success, `1` usage, `2` input/verify error, `3` I/O error, `4` internal error |
+| `moteln` | `0` success, `1` usage, `2` input or link error, `4` internal or I/O error |
+| `moteir` | `0` success, `1` usage, `2` input/translation error, `4` internal or I/O error |
 
 ## Stability and version
 
@@ -188,7 +197,8 @@ builder clean    # remove builder outputs (never CMake files)
 
 The documentation index is [docs/en/README.md](docs/en/README.md). Every tool prints its
 full option list and exit codes with `--help`:
-`motevm --help`, `moteasm --help`, `motedis --help`, `motear --help`, `builder --help`.
+`motevm --help`, `moteasm --help`, `motedis --help`, `motear --help`, `moteln --help`,
+`moteir --help`, `builder --help`.
 
 ## License
 

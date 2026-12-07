@@ -18,6 +18,8 @@ bytecode (`.mbc`) and MTR 1.0 archives (`.mtr`).
 | Writing `.mta` modules | [self/moteasm.md](self/moteasm.md) → [01 · ISA Reference](01-isa.md) → [02 · MOTEBC Format](02-bytecode-format.md) |
 | Using the command-line tools | [05 · Toolchain Reference](05-toolchain.md) → [self/cli.md](self/cli.md) → [self/motedis.md](self/motedis.md) |
 | Packaging/distributing modules | [07 · MTR Format](07-mtr-format.md) → [05 · Toolchain Reference](05-toolchain.md) |
+| Linking modules together | [05 · Toolchain Reference](05-toolchain.md) → [self/moteln.md](self/moteln.md) |
+| Generating Mote Assembly from LLVM IR | [self/moteir.md](self/moteir.md) → [self/moteasm.md](self/moteasm.md) |
 | Embedding the runtime from C++ | [03 · Runtime](03-runtime.md) → [04 · Embedding API](04-embedding-api.md) |
 | Building/releasing | [06 · Build and Release](06-build.md) → [08 · Limits](08-limits.md) |
 
@@ -30,13 +32,15 @@ bytecode (`.mbc`) and MTR 1.0 archives (`.mtr`).
 | [02 · MOTEBC Format](02-bytecode-format.md) | `.mbc` header, section layout, verification rules |
 | [03 · Runtime](03-runtime.md) | Load/verify/execute pipeline, memory, hooks, error codes |
 | [04 · Embedding API](04-embedding-api.md) | `Host`/`Core` usage (internal, unstable) |
-| [05 · Toolchain Reference](05-toolchain.md) | Tool conventions, CLI design, exit codes, host ABI |
+| [05 · Toolchain Reference](05-toolchain.md) | Tool conventions, CLI design, static linking, exit codes, host ABI |
 | [06 · Build and Release](06-build.md) | CMake options, targets, warnings, version policy |
 | [07 · MTR Format](07-mtr-format.md) | `.mtr` archive layout and verification |
 | [08 · Limits](08-limits.md) | Authoritative table of all hard limits |
 | [self/moteasm.md](self/moteasm.md) | `.mta` assembly language reference |
 | [self/cli.md](self/cli.md) | Full `motevm` CLI, built-in host functions, debugger |
 | [self/motedis.md](self/motedis.md) | Canonical disassembly and round-trip |
+| [self/moteln.md](self/moteln.md) | Static linking rules, options, diagnostics, example |
+| [self/moteir.md](self/moteir.md) | Supported LLVM-IR subset, lowering rules, options, diagnostics |
 
 ## Stability
 
@@ -60,7 +64,7 @@ bytecode (`.mbc`) and MTR 1.0 archives (`.mtr`).
 ## Conventions
 
 - Exit codes: `0` success; `1` usage error; `2` input/verification error; `3` runtime
-  trap (`motevm` only); `4` internal or I/O error. Details per tool: [05 · Toolchain Reference](05-toolchain.md) §8.5.
+  trap (`motevm` only); `4` internal or I/O error. Details per tool: [05 · Toolchain Reference](05-toolchain.md) §9.5.
 - Diagnostics go to stderr; normal program/tool data goes to stdout.
 - Output contains no timestamps or randomness; the same input produces the same result.
 - Abbreviated references in source comments such as `docs/05`, `docs/06`, and

@@ -203,7 +203,7 @@ Manifest 紧跟字符串表（8 字节对齐），由若干 TLV 记录组成；�
 
 - 归档先做容器级校验，随后每个 module 条目交给 MOTEBC 解析器/验证器；任一模块失败则整包不执行（fail-closed）。
 - 入口模块选择：`--entry NAME` 优先；否则 manifest key 3；否则包内必须恰好有一个 module。
-- 入口模块最先装载并执行；其余 module 只装载（并绑定 import），不执行。`.mtr` 不能与命令行上的外部 `.mbc` 混用。
+- 入口模块最先装载并执行；其余 module 只装载（并绑定 import），不执行。`.mtr` 不能与命令行上的外部 `.mbc` 混用。需要模块间调用时，先用 `moteln` 在链接期把相关 `.mbc` 合并，再打包或运行。
 - 仅当入口是 `.mtr` 时注册只读宿主函数 `asset.has` / `asset.size` / `asset.read`；它们按精确名称访问且只暴露 `kind = resource` 条目，模块字节与 manifest 不可读。松散 `.mbc` 中 import 这些名字会在加载期得到 `UNLINKED_IMPORT`（ADR-033）。
 - 宿主函数 ABI、错误码与能力门控见 [self/cli.md](self/cli.md) §10。
 

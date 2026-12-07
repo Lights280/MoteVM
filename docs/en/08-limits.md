@@ -2,7 +2,7 @@
 
 [简体中文](../08-limits.md) | [English](08-limits.md)
 
-**Note**: The values below come from current source constants. They are not permanent guarantees of the format specification and may change with the implementation. For format background see [02 Bytecode format](02-bytecode-format.md) and [07 MTR format](07-mtr-format.md); for host-function error codes see [05 Toolchain](05-toolchain.md) §8.7.
+**Note**: The values below come from current source constants. They are not permanent guarantees of the format specification and may change with the implementation. For format background see [02 Bytecode format](02-bytecode-format.md) and [07 MTR format](07-mtr-format.md); for host-function error codes see [05 Toolchain](05-toolchain.md) §9.7.
 
 ## 1. ISA
 
@@ -35,7 +35,7 @@
 | Item | Value | Source constant | Behavior when exceeded |
 | --- | --- | --- | --- |
 | Module file size | 64 MiB | `PARSE::MAX_MODULE_BYTES` | Loading returns `TOO_LARGE`; tools exit with code 2 |
-| Constant/function/global/import/debug-local count | 65536 | `PARSE::MAX_STATIC_COUNT` | Parsing returns `BAD_CONTENT`; exit code 2 |
+| Constant/function/global/import/debug-local count | 65536 | `PARSE::MAX_STATIC_COUNT` | Parsing returns `BAD_CONTENT`; exit code 2; `moteln` applies the same limit to merged tables (§4.3) |
 | String constant length | 16 MiB | `PARSE::MAX_STRING_BYTES` | Parsing returns `BAD_CONTENT`; exit code 2 |
 | Function register count | 1..256 | `PARSE::Function::regcnt`, `ISA::REGISTER_COUNT` | Out of range returns `BAD_CONTENT`; exit code 2 |
 | Function arity | ≤16 and ≤`regcnt` | `PARSE::Function::arity` | Out of range returns `BAD_CONTENT`; exit code 2 |
@@ -43,7 +43,7 @@
 | Section count | ≥6, field maximum 65535 | `PARSE::Header::seccnt` (`word`) | Less than 6, or a section table past end of file, returns `BAD_FILE`; exit code 2 |
 | CODE instruction count | Even | 8 B alignment requirement in `parse.cpp` | Otherwise returns `BAD_CONTENT`; exit code 2 |
 
-Among module load/verification errors, `TRUNC`, `TOO_LARGE`, `BAD_FILE`, `BAD_CONTENT` and `BAD_CODE` all make `moteasm`, `motedis`, `motevm` and `motear` exit with code 2 (for `motevm`, during the load stage).
+Among module load/verification errors, `TRUNC`, `TOO_LARGE`, `BAD_FILE`, `BAD_CONTENT` and `BAD_CODE` all make `moteasm`, `motedis`, `motevm`, `motear` and `moteln` exit with code 2 (for `motevm`, during the load stage; for `moteln`, while loading inputs or linking).
 
 ### 4.2 Header and structure sizes
 
@@ -65,6 +65,21 @@ Among module load/verification errors, `TRUNC`, `TOO_LARGE`, `BAD_FILE`, `BAD_CO
 | DEBUG local entry | 16 B | `sizeof(PARSE::LocalEntry)` |
 
 A file shorter than the 32 B header returns `TRUNC`; header fields, CRC, section table or version not conforming to MOTEBC 1.0 return `BAD_FILE`.
+
+### 4.3 Static linking (moteln)
+
+| Item | Value | Behavior when exceeded |
+| --- | --- | --- |
+| Merged CONST/FUNCS/GLOBALS/IMPORTS tables | ≤ 65536 each | `E045`, `moteln` exits 2 |
+| Merged `CALL` index | ≤ 65535 (16-bit) | `E045`, exit 2 |
+| Each input file | ≤ 64 MiB | rejected while reading, exit 2 |
+| Total input size | ≤ 256 MiB | rejected by the `moteln` CLI while reading, exit 2 |
+| Output module | ≤ 64 MiB | emitter reports `E035`, exit 2 |
+| `const_addr` / `const_len` | — | fails with `E043` by default when the importing module's constant indices shift; `--allow-const-shift` proceeds, but constant indices may be wrong |
+
+Merging rearranges CONST indices: every module after the first shifts, and the first input can shift
+too if it contains duplicate constants. Scripts that pass numeric indices to `const_addr` /
+`const_len` at runtime cannot be linked transparently. See [moteln](../self/moteln.md) for the full rules.
 
 ## 5. Archive (MTR 1.0)
 
@@ -100,7 +115,7 @@ An out-of-range value fails manifest encoding or decoding, which makes archive w
 
 ## 6. CLI built-in host I/O
 
-The following limits come from the transitional host ABI in `src/motevm/cli.cpp`. Host functions do not raise VM traps; they return negative `dword` result codes (converted to unsigned values for the script). See [05 Toolchain](05-toolchain.md) §8.7 for error-code semantics.
+The following limits come from the transitional host ABI in `src/motevm/cli.cpp`. Host functions do not raise VM traps; they return negative `dword` result codes (converted to unsigned values for the script). See [05 Toolchain](05-toolchain.md) §9.7 for error-code semantics.
 
 | Item | Value | Source constant | Behavior when exceeded |
 | --- | --- | --- | --- |

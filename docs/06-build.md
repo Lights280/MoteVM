@@ -54,7 +54,7 @@ cmake --build build
 | 目标 | 类型 | 源文件 | 依赖 |
 | --- | --- | --- | --- |
 | `motevm_core`（别名 `motevm::core`） | STATIC | `src/include/parse.cpp`、`verifier.cpp`、`disasm.cpp`、`archive/*.cpp` | 无 |
-| `motevm_tools` | STATIC | `src/include/asm/*.cpp`、`common/*.cpp`、`dis/*.cpp` | PUBLIC `motevm_core` |
+| `motevm_tools` | STATIC | `src/include/asm/*.cpp`、`common/*.cpp`、`dis/*.cpp`、`ir/*.cpp`、`link/*.cpp` | PUBLIC `motevm_core` |
 
 两个库都以 `src/include` 作为 PUBLIC include 目录，并要求 C++20。MTR 读取器位于 `src/include/archive/`（`motear` 与 `motevm` 共用）；只被 `motear` 使用的写入器留在 `src/motear/`（头文件在 `src/motear/include/`），直接编译进 `motear` 可执行文件。
 
@@ -68,6 +68,8 @@ cmake --build build
 | `moteasm` | `src/moteasm/moteasm.cpp` | `motevm_tools` |
 | `motedis` | `src/motedis/motedis.cpp` | `motevm_tools` |
 | `motear` | `src/motear/motear.cpp` | `motevm_tools` |
+| `moteln` | `src/moteln/moteln.cpp` | `motevm_tools` |
+| `moteir` | `src/moteir/moteir.cpp` | `motevm_tools` |
 | `builder` | `src/builder/builder.cpp` | 无（仅使用 `src/include` 头文件） |
 
 模块名不能与 CMake 内置目标冲突（`all`、`clean`、`test`、`install` 等）。目录名不合法、缺少主文件或没有任何 `.cpp` 都会导致配置失败。
@@ -301,6 +303,7 @@ motevm 0.1.0 (MOTEBC 1.0)
 moteasm 0.1.0 (MOTEBC 1.0)
 motedis 0.1.0 (MOTEBC 1.0)
 motear 0.1.0 (MTR 1.0)
+moteln 0.1.0 (MOTEBC 1.0)
 ```
 
 仓库已有发布标签 `motevm-0.1.0-frozen`（打在提交 `4d96511` 上）；变更记录见 git 提交历史，版本号以源码常量为准。
@@ -340,11 +343,11 @@ motear 0.1.0 (MTR 1.0)
    再执行 `ctest --test-dir build --output-on-failure`；随后分别用
    `-DMOTEVM_WERROR=ON`、`-DMOTEVM_SANITIZERS=ON` 各跑一次。
 
-4. 反汇编/再汇编往返：`motedis --check-roundtrip hello.mbc -o hello.out.mta` 后重新汇编并运行，输出应与原模块一致。
+4. 反汇编/再汇编往返：`motedis --check-roundtrip hello.mbc -o hello.out.mta` 后重新汇编并运行，输出应与原模块一致。另汇编两个模块并用 `moteln` 合并，运行确认跨模块调用输出正确。
 
 5. 归档往返：`motear pack -o hello.mtr --module hello.mbc`、`motear verify hello.mtr`、`motear unpack hello.mtr -C out`。
 
-6. 检查版本一致性：`motevm`、`moteasm`、`motedis`、`motear`、`builder` 的 `--version` 均报告 `0.1.0`，格式版本分别为 MOTEBC 1.0 或 MTR 1.0。
+6. 检查版本一致性：`motevm`、`moteasm`、`motedis`、`motear`、`moteln`、`builder` 的 `--version` 均报告 `0.1.0`，格式版本分别为 MOTEBC 1.0 或 MTR 1.0。
 
 7. 用 `builder doctor` / `builder targets` 确认工具链与目标清单，并运行
    `builder --build-dir <tmp> --werror` 确认独立构建驱动能构建全部目标。

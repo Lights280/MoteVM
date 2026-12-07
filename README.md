@@ -11,7 +11,7 @@ MoteVM 是一个用 C++20 实现的自包含虚拟机与工具链，目标格式
 
 ## 组件概览
 
-MoteVM 由四个命令行工具和一个独立构建驱动组成：
+MoteVM 由六个命令行工具和一个独立构建驱动组成：
 
 | 工具 | 作用 |
 | --- | --- |
@@ -19,17 +19,21 @@ MoteVM 由四个命令行工具和一个独立构建驱动组成：
 | `motevm` | 虚拟机：加载、校验并运行 `.mbc` 模块 |
 | `motedis` | 反汇编器：`.mbc` -> 规范化 `.mta` 文本 |
 | `motear` | 归档工具：打包、列出、查看详情、校验、解包 `.mtr` |
+| `moteln` | 静态链接器：把多个 `.mbc` 合并成一个模块 |
+| `moteir` | LLVM-IR 翻译器：文本 `.ll` -> `.mta` |
 | `builder` | 独立构建驱动，可在 CMake 之外单独构建整个项目 |
 
 ## 仓库结构
 
 | 路径 | 说明 |
 | --- | --- |
-| `src/include/` | 共享代码：`motevm_core`（模块加载/校验/反汇编、MTR 读取器）、`motevm_tools`（汇编器与工具基础设施） |
+| `src/include/` | 共享代码：`motevm_core`（模块加载/校验/反汇编、MTR 读取器）、`motevm_tools`（汇编器、LLVM-IR 翻译器、静态链接器与工具基础设施） |
 | `src/motevm/` | 虚拟机运行时、内存管理、宿主接口与调试器 |
 | `src/moteasm/` | 汇编器：`.mta` 源文件 -> `.mbc` |
 | `src/motedis/` | 反汇编器：`.mbc` -> 规范化 `.mta` 文本 |
 | `src/motear/` | 归档工具：打包、查看、校验、解包 `.mtr`；MTR 写入器（模块私有） |
+| `src/moteln/` | 静态链接器：多个 `.mbc` -> 一个 `.mbc`（链接逻辑在 `src/include/link/`） |
+| `src/moteir/` | LLVM-IR 翻译器：文本 `.ll` -> `.mta`（解析/降级在 `src/include/ir/`） |
 | `src/builder/` | 独立构建驱动，可在 CMake 之外单独构建整个项目 |
 | `tests/` | 本地测试套件（CTest，不入库）：解析、验证器、往返、归档、运行时、CLI；本工作区在 `deepseek-cache/tests/` |
 | `docs/` | 用户文档：快速开始、ISA、字节码/归档格式、工具链、构建与限制 |
@@ -108,10 +112,13 @@ motedis hello.mbc                             # 反汇编为规范文本
 motear pack -o hello.mtr --module hello.mbc   # 打包
 motevm hello.mtr                              # 直接运行归档入口
 motear list hello.mtr --verify                # 查看并校验归档
+moteln app.mbc lib.mbc -o linked.mbc          # 静态链接多个模块
+moteir foo.ll -o foo.mta                      # LLVM-IR -> Mote Assembly（32 位指针、-O0）
 ```
 
 `.mta` 语法见 [docs/self/moteasm.md](docs/self/moteasm.md)，指令语义见
-[docs/01-isa.md](docs/01-isa.md)，完整工具说明见 [docs/05-toolchain.md](docs/05-toolchain.md)。
+[docs/01-isa.md](docs/01-isa.md)，静态链接见 [docs/self/moteln.md](docs/self/moteln.md)，
+完整工具说明见 [docs/05-toolchain.md](docs/05-toolchain.md)。
 
 ### `motevm` 常用选项
 
@@ -166,6 +173,8 @@ builder clean    # 清理 builder 产物（不会删除 CMake 文件）
 | `moteasm` | `0` 成功，`1` 用法错误，`2` 输入/源文件错误，`4` 内部或 I/O 错误 |
 | `motedis` | `0` 成功，`1` 用法错误，`2` 输入/校验错误，`4` 内部或 I/O 错误 |
 | `motear` | `0` 成功，`1` 用法错误，`2` 输入/校验错误，`3` I/O 错误，`4` 内部错误 |
+| `moteln` | `0` 成功，`1` 用法错误，`2` 输入或链接错误，`4` 内部或 I/O 错误 |
+| `moteir` | `0` 成功，`1` 用法错误，`2` 输入/翻译错误，`4` 内部或 I/O 错误 |
 
 ## 稳定性与版本
 
@@ -180,7 +189,8 @@ builder clean    # 清理 builder 产物（不会删除 CMake 文件）
 ## 帮助
 
 完整文档索引见 [docs/README.md](docs/README.md)。各工具的完整参数与退出码见 `--help`：
-`motevm --help`、`moteasm --help`、`motedis --help`、`motear --help`、`builder --help`。
+`motevm --help`、`moteasm --help`、`motedis --help`、`motear --help`、`moteln --help`、
+`moteir --help`、`builder --help`。
 
 ## 许可证
 

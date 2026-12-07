@@ -323,7 +323,11 @@ set(MOTEVM_TOOL_SOURCES
     "${MOTEVM_SRC_DIR}/include/common/path.cpp"
     "${MOTEVM_SRC_DIR}/include/common/text.cpp"
     "${MOTEVM_SRC_DIR}/include/common/trap.cpp"
-    "${MOTEVM_SRC_DIR}/include/dis/disassembler.cpp")
+    "${MOTEVM_SRC_DIR}/include/dis/disassembler.cpp"
+    "${MOTEVM_SRC_DIR}/include/ir/lexer.cpp"
+    "${MOTEVM_SRC_DIR}/include/ir/parser.cpp"
+    "${MOTEVM_SRC_DIR}/include/ir/lower.cpp"
+    "${MOTEVM_SRC_DIR}/include/link/link.cpp")
 
 add_library(motevm_tools STATIC ${MOTEVM_TOOL_SOURCES})
 target_link_libraries(motevm_tools PUBLIC motevm_core)
@@ -382,7 +386,8 @@ if(MOTEVM_BUILD_TOOLS)
 
         if(module_name STREQUAL "motevm")
             target_link_libraries(${module_name} PRIVATE motevm_core)
-        elseif(module_name STREQUAL "moteasm" OR module_name STREQUAL "motedis")
+        elseif(module_name STREQUAL "moteasm" OR module_name STREQUAL "motedis"
+               OR module_name STREQUAL "moteln" OR module_name STREQUAL "moteir")
             target_link_libraries(${module_name} PRIVATE motevm_tools)
         elseif(module_name STREQUAL "motear")
             target_link_libraries(${module_name} PRIVATE motevm_tools)

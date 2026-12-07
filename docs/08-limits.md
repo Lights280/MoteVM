@@ -2,7 +2,7 @@
 
 [简体中文](08-limits.md) | [English](en/08-limits.md)
 
-**注意**：下表数值来自当前源码常量，不是格式规范中的永久承诺，可能随实现调整。格式背景见 [02 字节码格式](02-bytecode-format.md) 与 [07 MTR 格式](07-mtr-format.md)；宿主函数错误码见 [05 工具链](05-toolchain.md) §8.7。
+**注意**：下表数值来自当前源码常量，不是格式规范中的永久承诺，可能随实现调整。格式背景见 [02 字节码格式](02-bytecode-format.md) 与 [07 MTR 格式](07-mtr-format.md)；宿主函数错误码见 [05 工具链](05-toolchain.md) §9.7。
 
 ## 1. ISA
 
@@ -35,7 +35,7 @@
 | 项目 | 值 | 源常量 | 超限行为 |
 | --- | --- | --- | --- |
 | 模块文件大小 | 64 MiB | `PARSE::MAX_MODULE_BYTES` | 加载返回 `TOO_LARGE`，工具退出码 2 |
-| 常量/函数/全局/导入/调试局部数量 | 65536 | `PARSE::MAX_STATIC_COUNT` | 解析返回 `BAD_CONTENT`，退出码 2 |
+| 常量/函数/全局/导入/调试局部数量 | 65536 | `PARSE::MAX_STATIC_COUNT` | 解析返回 `BAD_CONTENT`，退出码 2；`moteln` 对合并后的表同样检查（§4.3） |
 | 字符串常量长度 | 16 MiB | `PARSE::MAX_STRING_BYTES` | 解析返回 `BAD_CONTENT`，退出码 2 |
 | 函数寄存器数 | 1..256 | `PARSE::Function::regcnt`、`ISA::REGISTER_COUNT` | 越界返回 `BAD_CONTENT`，退出码 2 |
 | 函数元数 | ≤16 且 ≤`regcnt` | `PARSE::Function::arity` | 越界返回 `BAD_CONTENT`，退出码 2 |
@@ -43,7 +43,7 @@
 | 节数量 | ≥6，字段上限 65535 | `PARSE::Header::seccnt`（`word`） | 小于 6 或节表越过文件末尾时返回 `BAD_FILE`，退出码 2 |
 | CODE 指令数 | 偶数条 | `parse.cpp` 的 8 B 对齐要求 | 不满足时返回 `BAD_CONTENT`，退出码 2 |
 
-模块加载/校验错误中，`TRUNC`、`TOO_LARGE`、`BAD_FILE`、`BAD_CONTENT`、`BAD_CODE` 都使 `moteasm`、`motedis`、`motevm`、`motear` 以退出码 2 结束（`motevm` 的加载阶段）。
+模块加载/校验错误中，`TRUNC`、`TOO_LARGE`、`BAD_FILE`、`BAD_CONTENT`、`BAD_CODE` 都使 `moteasm`、`motedis`、`motevm`、`motear`、`moteln` 以退出码 2 结束（`motevm` 的加载阶段；`moteln` 的输入加载/链接阶段）。
 
 ### 4.2 头部与结构尺寸
 
@@ -65,6 +65,21 @@
 | DEBUG 局部变量条目 | 16 B | `sizeof(PARSE::LocalEntry)` |
 
 文件短于 32 B 的头部返回 `TRUNC`；头部字段、CRC、节表或版本不符合 MOTEBC 1.0 时返回 `BAD_FILE`。
+
+### 4.3 静态链接（moteln）
+
+| 项目 | 值 | 超限/边界行为 |
+| --- | --- | --- |
+| 合并后的 CONST/FUNCS/GLOBALS/IMPORTS 表 | 各 ≤ 65536 | 超过报 `E045`，`moteln` 退出码 2 |
+| 合并后的 `CALL` 索引 | ≤ 65535（16 位） | 超过报 `E045`，退出码 2 |
+| 单个输入文件 | ≤ 64 MiB | `moteln` 读取时拒绝，退出码 2 |
+| 输入总量 | ≤ 256 MiB | `moteln` CLI 读取阶段拒绝，退出码 2 |
+| 输出模块 | ≤ 64 MiB | emitter 报 `E035`，退出码 2 |
+| `const_addr` / `const_len` | — | 导入模块的常量索引会移位时默认报 `E043`；`--allow-const-shift` 可继续，但常量索引可能失效 |
+
+合并会重排 CONST 索引：首个输入以外的模块常量索引全部移位，首个输入有重复常量时也可能移位。
+运行时把数字索引传给 `const_addr`/`const_len` 的脚本不能透明链接。完整规则见
+[self/moteln.md](self/moteln.md)。
 
 ## 5. 归档（MTR 1.0）
 
@@ -100,7 +115,7 @@
 
 ## 6. CLI 内置宿主 I/O
 
-以下限制来自 `src/motevm/cli.cpp` 的过渡宿主 ABI。宿主函数不触发 VM 陷阱，而是返回负的 `dword` 结果码（转换为无符号值传给脚本）。错误码含义见 [05 工具链](05-toolchain.md) §8.7。
+以下限制来自 `src/motevm/cli.cpp` 的过渡宿主 ABI。宿主函数不触发 VM 陷阱，而是返回负的 `dword` 结果码（转换为无符号值传给脚本）。错误码含义见 [05 工具链](05-toolchain.md) §9.7。
 
 | 项目 | 值 | 源常量 | 超限行为 |
 | --- | --- | --- | --- |

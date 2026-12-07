@@ -4,7 +4,7 @@
 
 This document describes the current positional CLI of `motevm`, its `--status` output, built-in
 host functions, debugger, and instruction trace. General tool conventions and the exit-code
-philosophy are in [05 · Toolchain Reference](../05-toolchain.md) §8.
+philosophy are in [05 · Toolchain Reference](../05-toolchain.md) §9.
 
 ## 1. Syntax
 
@@ -16,7 +16,7 @@ motevm [extern_parameters] <entry_mbc_module|entry_mtr_archive> [ext_mbc_modules
 |---|---|---|
 | `extern_parameters` | Before the entry module | Host-level options, see §2 |
 | `<entry_mbc_module\|entry_mtr_archive>` | First non-option token | The only executed entry; a `.mtr` suffix selects archive loading |
-| `[ext_mbc_modules]` | Consecutive tokens after the entry that end with `.mbc` | External modules: loaded into the constant pool, **not executed** |
+| `[ext_mbc_modules]` | Consecutive tokens after the entry that end with `.mbc` | External modules: loaded into the constant pool, **not executed**; link with `moteln` for cross-module calls |
 | `[intern_parameters]` | All remaining tokens | Reserved for scripts; parsed and currently ignored |
 
 - The `.mbc` suffix is case-insensitive and must be longer than 4 characters (a bare `.mbc` is not a
@@ -120,9 +120,10 @@ Host::runModule(0)              runs the entry module only; installs debug hooks
 --status                        prints stats before exit (success, trap and load failure)
 ```
 
-- External modules contribute only to the constant pool (written into `Memory`); they are not
-  executed and cannot be called by the entry module (`Core::call` resolves only within the single
-  module's FUNCS).
+- External modules contribute only to the constant pool (written into `Memory`); at runtime they
+  are not executed and cannot be called by the entry module (`Core::call` resolves only within the
+  single module's FUNCS). For cross-module calls, merge the modules at link time with
+  [moteln](moteln.md).
 - An unregistered import fails at **load time** (`HOST::UNLINKED_IMPORT` ⇒ exit 2).
 - A `.mtr` entry selects its entry module (`--entry` → manifest key 3 → the only module) and loads it
   first; the other modules load in archive name order but do not execute. Archive resources are not
@@ -284,7 +285,8 @@ under `-d`; they are **not passed to the VM** and do not affect execution.
 
 ## 9. Known Limitations
 
-- External modules are not executed and cannot be called; they contribute only to the constant pool.
+- External modules are not executed and cannot be called at runtime; they contribute only to the
+  constant pool. Use [moteln](moteln.md) to link modules into one before loading.
 - Breakpoints apply to the entry module only.
 - Source text is never read; `location` prints only `file:line:column`. There is no expression
   evaluation, watchpoints, conditional breakpoints, or reverse execution.
@@ -309,7 +311,7 @@ pairs into the 4 GiB linear memory; `addr` comes from the constant pool (`const_
 error code; query failures use `0xFFFFFFFF` (`NO_INDEX`).
 
 **This is a transitional ABI and will change with the value model.** Overall conventions and
-negative error codes are in [05 · Toolchain Reference](../05-toolchain.md) §8.6/§8.7.
+negative error codes are in [05 · Toolchain Reference](../05-toolchain.md) §9.6/§9.7.
 
 ### 10.1 Always Registered
 

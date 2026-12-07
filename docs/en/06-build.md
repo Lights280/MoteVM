@@ -54,7 +54,7 @@ Two static libraries are excluded from module discovery:
 | Target | Type | Sources | Dependencies |
 | --- | --- | --- | --- |
 | `motevm_core` (alias `motevm::core`) | STATIC | `src/include/parse.cpp`, `verifier.cpp`, `disasm.cpp`, `archive/*.cpp` | none |
-| `motevm_tools` | STATIC | `src/include/asm/*.cpp`, `common/*.cpp`, `dis/*.cpp` | PUBLIC `motevm_core` |
+| `motevm_tools` | STATIC | `src/include/asm/*.cpp`, `common/*.cpp`, `dis/*.cpp`, `ir/*.cpp`, `link/*.cpp` | PUBLIC `motevm_core` |
 
 Both libraries expose `src/include` as a PUBLIC include directory and require C++20. The MTR reader lives in `src/include/archive/` (shared by `motear` and `motevm`); the writer, used only by `motear`, stays in `src/motear/` with headers in `src/motear/include/` and is compiled straight into the `motear` executable.
 
@@ -68,6 +68,8 @@ Current modules and link relationships:
 | `moteasm` | `src/moteasm/moteasm.cpp` | `motevm_tools` |
 | `motedis` | `src/motedis/motedis.cpp` | `motevm_tools` |
 | `motear` | `src/motear/motear.cpp` | `motevm_tools` |
+| `moteln` | `src/moteln/moteln.cpp` | `motevm_tools` |
+| `moteir` | `src/moteir/moteir.cpp` | `motevm_tools` |
 | `builder` | `src/builder/builder.cpp` | none (uses `src/include` headers only) |
 
 Module names must not collide with CMake built-in targets (`all`, `clean`, `test`, `install`, and so on). An invalid directory name, a missing main file, or a module without any `.cpp` file fails configuration.
@@ -307,6 +309,7 @@ motevm 0.1.0 (MOTEBC 1.0)
 moteasm 0.1.0 (MOTEBC 1.0)
 motedis 0.1.0 (MOTEBC 1.0)
 motear 0.1.0 (MTR 1.0)
+moteln 0.1.0 (MOTEBC 1.0)
 ```
 
 The repository carries the release tag `motevm-0.1.0-frozen` (on commit `4d96511`);
@@ -348,11 +351,11 @@ Compatibility is defined by the current implementation:
    `ctest --test-dir build --output-on-failure`; repeat once with
    `-DMOTEVM_WERROR=ON` and once with `-DMOTEVM_SANITIZERS=ON`.
 
-4. Disassemble/reassemble round trip: run `motedis --check-roundtrip hello.mbc -o hello.out.mta`, reassemble it and run it; the output must match the original module.
+4. Disassemble/reassemble round trip: run `motedis --check-roundtrip hello.mbc -o hello.out.mta`, reassemble it and run it; the output must match the original module. Also assemble two modules, merge them with `moteln`, and confirm the cross-module call output.
 
 5. Archive round trip: `motear pack -o hello.mtr --module hello.mbc`, `motear verify hello.mtr`, `motear unpack hello.mtr -C out`.
 
-6. Check version consistency: `--version` for `motevm`, `moteasm`, `motedis`, `motear` and `builder` all report `0.1.0`, with format version MOTEBC 1.0 or MTR 1.0 as appropriate.
+6. Check version consistency: `--version` for `motevm`, `moteasm`, `motedis`, `motear`, `moteln` and `builder` all report `0.1.0`, with format version MOTEBC 1.0 or MTR 1.0 as appropriate.
 
 7. Use `builder doctor` / `builder targets`, then run
    `builder --build-dir <tmp> --werror` to confirm the standalone driver builds

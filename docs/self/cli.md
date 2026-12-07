@@ -3,7 +3,7 @@
 [简体中文](cli.md) | [English](../en/self/cli.md)
 
 本文描述 `motevm` 当前实现的位置参数 CLI、`--status` 输出、内置宿主函数、调试器与指令 trace。
-工具的总体约定与退出码哲学见 [05 · 工具链参考](../05-toolchain.md) §8。
+工具的总体约定与退出码哲学见 [05 · 工具链参考](../05-toolchain.md) §9。
 
 ## 1. 语法
 
@@ -15,7 +15,7 @@ motevm [extern_parameters] <entry_mbc_module|entry_mtr_archive> [ext_mbc_modules
 |---|---|---|
 | `extern_parameters` | 入口模块之前 | 宿主级选项，见 §2 |
 | `<entry_mbc_module\|entry_mtr_archive>` | 第一个非选项 token | 唯一被执行的入口；以 `.mtr` 结尾时按归档装载 |
-| `[ext_mbc_modules]` | 入口之后连续以 `.mbc` 结尾的 token | 外部模块：加载并写入常量池，**不执行** |
+| `[ext_mbc_modules]` | 入口之后连续以 `.mbc` 结尾的 token | 外部模块：加载并写入常量池，**不执行**；跨模块调用需先经 `moteln` 链接 |
 | `[intern_parameters]` | 其余 token | 预留给脚本，当前解析后忽略 |
 
 - `.mbc` 后缀大小写不敏感；长度必须大于 4（单独的 `.mbc` 不算模块 token）。
@@ -111,8 +111,9 @@ Host::runModule(0)              runs the entry module only; installs debug hooks
 --status                        prints stats before exit (success, trap and load failure)
 ```
 
-- 外部模块只贡献常量池（写入 `Memory`），不会执行，也不能被入口模块 `call`
-  （`Core::call` 只在单模块 FUNCS 内解析）。
+- 外部模块只贡献常量池（写入 `Memory`），运行时不会执行，也不能被入口模块 `call`
+  （`Core::call` 只在单模块 FUNCS 内解析）。需要跨模块调用时，先用
+  [moteln](moteln.md) 在链接期合并。
 - 未注册的 import 在**加载期**失败（`HOST::UNLINKED_IMPORT` ⇒ exit 2）。
 - `.mtr` 入口先选择入口模块（`--entry` → manifest key 3 → 唯一 module），入口最先装载；
   其余 module 按包内名称顺序装载但不执行。归档内的资源不受 `-w` 限制，也不能借此访问文件系统。
@@ -262,7 +263,8 @@ error: trap 3 (TRAP) at pc=8
 
 ## 9. 已知限制
 
-- 外部模块不执行、不能被 `call`；它们只贡献常量池。
+- 外部模块不执行、运行时不能被 `call`；它们只贡献常量池。跨模块调用需先用
+  [moteln](moteln.md) 静态链接成一个模块。
 - 调试器断点只作用于入口模块。
 - 不做源码文本读取；`location` 只输出 `file:line:column`，没有表达式求值、watchpoint、
   条件断点或反向执行。
@@ -282,7 +284,7 @@ error: trap 3 (TRAP) at pc=8
 负值是错误码；查询失败使用 `0xFFFFFFFF`（`NO_INDEX`）。
 
 **这是过渡 ABI，会随值模型演进调整。** 总体约定与负错误码见
-[05 · 工具链参考](../05-toolchain.md) §8.6/§8.7。
+[05 · 工具链参考](../05-toolchain.md) §9.6/§9.7。
 
 ### 10.1 始终注册
 
