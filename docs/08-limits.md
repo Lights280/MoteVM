@@ -40,6 +40,9 @@
 | 函数寄存器数 | 1..256 | `PARSE::Function::regcnt`、`ISA::REGISTER_COUNT` | 越界返回 `BAD_CONTENT`，退出码 2 |
 | 函数元数 | ≤16 且 ≤`regcnt` | `PARSE::Function::arity` | 越界返回 `BAD_CONTENT`，退出码 2 |
 | 导入元数 | ≤16 | `PARSE::Import::arity` | 越界返回 `BAD_CONTENT`，退出码 2 |
+| moteir 每函数物理槽 | 238 | `IR::MAX_SSA_SLOTS` | i64/f64/p64 占 2 槽；超过报 `E054`，退出码 2 |
+| moteir 槽 arity | ≤16（含隐藏 globals base/sret） | `IR::MAX_CALL_ARITY` | 超过报 `E061`，退出码 2 |
+| moteir p64 解引用 | 高 32 位必须为 0 | `lower.cpp` 解引用检查 | 高半非零 `TRAP NullAccess`；地址越界 `TRAP IndexOutOfBounds` |
 | 节数量 | ≥6，字段上限 65535 | `PARSE::Header::seccnt`（`word`） | 小于 6 或节表越过文件末尾时返回 `BAD_FILE`，退出码 2 |
 | CODE 指令数 | 偶数条 | `parse.cpp` 的 8 B 对齐要求 | 不满足时返回 `BAD_CONTENT`，退出码 2 |
 

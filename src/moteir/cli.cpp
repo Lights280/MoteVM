@@ -101,12 +101,42 @@ int CLI::parse(int argc, char *argv[], Options &options, std::string &error)
             }
             continue;
         }
+        if (!endOfOptions && TOOL::matchesOption(argument, "--host-manifest"))
+        {
+            if (!TOOL::optionValue(argument, "--host-manifest", args,
+                                   options.hostManifest))
+            {
+                error = "option '--host-manifest' needs a value "
+                        "(use '--host-manifest FILE')";
+                return 1;
+            }
+            options.hostManifestSet = true;
+            continue;
+        }
+        if (!endOfOptions && TOOL::matchesOption(argument, "--writable-globals"))
+        {
+            if (!TOOL::optionValue(argument, "--writable-globals", args,
+                                   options.writableGlobals))
+            {
+                error = "option '--writable-globals' needs a value "
+                        "(use '--writable-globals=const|runtime')";
+                return 1;
+            }
+            if (options.writableGlobals != "const" &&
+                options.writableGlobals != "runtime")
+            {
+                error = "option '--writable-globals' must be 'const' or 'runtime'";
+                return 1;
+            }
+            continue;
+        }
         if (!endOfOptions && TOOL::isOptionToken(argument))
         {
             error = "unknown option '" + argument + "'" +
-                    TOOL::optionSuggestion(argument,
-                                           {"-h", "--help", "-v", "--version", "-o",
-                                            "--output", "--entry", "--module-name"});
+                    TOOL::optionSuggestion(
+                        argument, {"-h", "--help", "-v", "--version", "-o", "--output",
+                                   "--entry", "--module-name", "--writable-globals",
+                                   "--host-manifest"});
             return 1;
         }
         if (!options.input.empty())
@@ -139,6 +169,18 @@ int CLI::parse(int argc, char *argv[], Options &options, std::string &error)
         error = "output is also the input file '" + options.input + "'";
         return 1;
     }
+    if (options.hostManifestSet && !TOOL::isStdioToken(options.input) &&
+        TOOL::samePath(options.input, options.hostManifest))
+    {
+        error = "host manifest is also the input file '" + options.input + "'";
+        return 1;
+    }
+    if (options.hostManifestSet && options.outputSet && options.output != "-" &&
+        TOOL::samePath(options.output, options.hostManifest))
+    {
+        error = "host manifest is also the output file '" + options.output + "'";
+        return 1;
+    }
     return 0;
 }
 
@@ -155,6 +197,10 @@ void CLI::printUsage(std::ostream &out)
     out << "  -o, --output FILE       output .mta (default: input with .mta; '-' = stdout)\n";
     out << "      --entry NAME        entry function (default: main)\n";
     out << "      --module-name NAME  META module name (default: input file stem)\n";
+    out << "      --writable-globals=const|runtime\n";
+    out << "                          writable global storage (default: const)\n";
+    out << "      --host-manifest FILE\n";
+    out << "                          write required host imports as name<TAB>arity\n";
     out << "      --version | --help\n\n";
     out << "exit codes:\n";
     out << "  0 success   1 usage   2 input/translation error   4 internal or I/O error\n";
@@ -192,7 +238,12 @@ int CLI::run(const Options &options, std::ostream &out, std::ostream &err)
     irOptions.entry = options.entry;
     irOptions.moduleName = options.moduleName.empty() ? moduleNameFromInput(options.input)
                                                       : options.moduleName;
-    const bool lowered = parsed && IR::lower(module, irOptions, assembly, diagnostics);
+    irOptions.writableGlobals = options.writableGlobals == "runtime"
+                                    ? IR::WritableGlobals::Runtime
+                                    : IR::WritableGlobals::Const;
+    std::vector<IR::ImportRequirement> imports;
+    const bool lowered =
+        parsed && IR::lower(module, irOptions, assembly, diagnostics, &imports);
 
     diagnostics.sortAndDedup();
     if (!diagnostics.empty())
@@ -207,17 +258,18 @@ int CLI::run(const Options &options, std::ostream &out, std::ostream &err)
                                      assembly.size());
     const ASM::AssembleResult result = ASM::assemble(text, assemblyOptions, check);
     check.sortAndDedup();
+    if (result.branchRangeExceeded)
+    {
+        err << "moteir: error: E055: function exceeds the JZ/JNZ branch range\n";
+        return TOOL::INPUT;
+    }
+    if (result.jumpRangeExceeded)
+    {
+        err << "moteir: error: E060: function exceeds the JMP range\n";
+        return TOOL::INPUT;
+    }
     if (result.status != TOOL::OK || check.failed())
     {
-        bool branchRange = false;
-        for (const TOOL::Diagnostic &item : check.items())
-            if (item.code == "E012")
-                branchRange = true;
-        if (branchRange)
-        {
-            err << "moteir: error: E055: function exceeds the JZ/JNZ branch range\n";
-            return TOOL::INPUT;
-        }
         if (!check.empty())
             err << check.render("moteir", "<generated>");
         err << "moteir: error: E058: generated Mote Assembly failed verification\n";
@@ -238,6 +290,25 @@ int CLI::run(const Options &options, std::ostream &out, std::ostream &err)
     {
         err << "moteir: error: " << error << "\n";
         return TOOL::INTERNAL;
+    }
+
+    if (options.hostManifestSet)
+    {
+        std::string manifest;
+        for (const IR::ImportRequirement &requirement : imports)
+        {
+            manifest += requirement.name;
+            manifest += '\t';
+            manifest += std::to_string(requirement.arity);
+            manifest += '\n';
+        }
+        const std::span<const byte> manifestText(
+            reinterpret_cast<const byte *>(manifest.data()), manifest.size());
+        if (!TOOL::writeFileAtomic(options.hostManifest, manifestText, error))
+        {
+            err << "moteir: error: " << error << "\n";
+            return TOOL::INTERNAL;
+        }
     }
     return TOOL::OK;
 }

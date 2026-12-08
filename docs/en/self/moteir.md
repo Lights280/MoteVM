@@ -13,19 +13,24 @@ foo.c --clang--> foo.ll --moteir--> foo.mta --moteasm--> foo.mbc --motevm--> std
 
 ## 1. Input Contract
 
-v1 targets **32-bit pointers** and `-O0` clang output:
+`moteir` targets **32-bit or 64-bit pointers** with `-O0` clang output:
 
 ```bash
 clang --target=i386-unknown-none -S -emit-llvm -O0 -fno-builtin foo.c -o foo.ll
+clang --target=x86_64-unknown-none -S -emit-llvm -O0 -fno-builtin foo64.c -o foo64.ll
 ```
 
-- The `target datalayout` default pointer must be 32-bit (`p:32:32` or `p:32`); `p:64:64` reports
-  `E050`. A missing datalayout is treated as 32-bit.
+- The `target datalayout` default pointer must be 32-bit (`p:32:32`/`p:32`) or 64-bit
+  (`p:64:64`/`p:64`); other widths report `E050`. `i64:`/`f64:` alignments are parsed too, and
+  conflicting datalayouts report `E050`. A missing datalayout is treated as 32-bit.
+- The VM address space remains 4 GiB: 64-bit pointers are value pairs, and dereferences require the
+  high 32 bits to be zero.
 - Opaque `ptr` is supported; older `i8*`/`i32*` spellings also parse.
 - The parser skips comments, `source_filename`, `target triple`, `attributes #N`, `!N` metadata,
   comdat, linkage/visibility modifiers, parameter attributes (`noundef`, `align`, `nonnull`, ...)
   and instruction flags (`nsw`, `inbounds`, ...).
-- `-O1`/`-O2` may widen loop arithmetic to `i33`/`i64`; v1 rejects those (`E051`). Start from `-O0`.
+- `-O1`/`-O2` may widen loop arithmetic to non-standard widths such as `i33`; those are still
+  rejected (`E051`). i64 is supported. Start from `-O0`.
 
 ## 2. Supported Subset
 
@@ -34,22 +39,27 @@ clang --target=i386-unknown-none -S -emit-llvm -O0 -fno-builtin foo.c -o foo.ll
 | IR type | Handling |
 |---|---|
 | `void` | Supported (return value ignored) |
-| `i1`, `i8`, `i16`, `i32` | Supported |
+| `i1`, `i8`, `i16`, `i32`, `i64` | Supported; i64 uses two 32-bit slots `(lo, hi)` |
 | `float` | Supported (IEEE-754 binary32) |
-| `ptr` (opaque or `T*`) | Supported, 32-bit byte address |
+| `double` | Supported (IEEE-754 binary64, two slots; host helpers at runtime) |
+| `ptr` (opaque or `T*`) | Supported; 32-bit or 64-bit byte address from the datalayout |
 | `[N x T]`, `{T,...}` | Layout only, for `alloca`, GEP and globals |
-| `i64`, `i33`, `double`, `half`, vectors, packed structs | Rejected (`E051`/`E056`) |
+| `i33`, `half`/`bfloat`/`fp128`, vectors, packed structs | Rejected (`E051`/`E056`) |
 | Aggregates passed or returned by value | Rejected (`E051`) |
 
 ### 2.2 Globals and Functions
 
-- Global scalars/arrays/strings/struct constants are emitted as `.string` constants and addressed
-  at runtime through the host builtin `const_addr`. MoteVM constant memory is writable today, so
-  writable globals also live in the constant pool.
-- `define`/`declare`; at most 16 parameters and one scalar return. Externally visible `define`s get
-  `flags=0x01`.
+- Read-only globals are emitted as `.string` constants and addressed through `const_addr`.
+  Writable globals default to the constant pool (`--writable-globals=const`, `W051`, requires
+  writable constant memory); `--writable-globals=runtime` uses `mem_alloc` plus a read-only
+  template copy instead.
+- `define`/`declare`; at most **16 32-bit argument slots** including hidden parameters. Externally
+  visible `define`s get `flags=0x01`.
+- Internal functions returning i64/f64 use a hidden sret pointer (one 8-byte `mem_alloc` per frame);
+  entry functions must not return 64-bit values.
 - Calls to declared host functions lower to `.import` + `hostcall`; the same name with different
-  arities reports `E057`.
+  arities reports `E057`. Declared functions returning i64/f64 additionally require a `name_hi`
+  companion import (two calls returning the low/high dword).
 - Rejected: varargs, more than 16 parameters, aggregate parameters/returns, indirect calls,
   `invoke`/exceptions, atomics, `indirectbr`, inline assembly, non-zero address spaces,
   thread-local storage.
@@ -62,7 +72,7 @@ clang --target=i386-unknown-none -S -emit-llvm -O0 -fno-builtin foo.c -o foo.ll
 | Integer | `add/sub/mul/sdiv/udiv/srem/urem`, `and/or/xor`, `shl/lshr/ashr` |
 | Float | `fadd/fsub/fmul/fdiv/fneg`, all `fcmp` predicates |
 | Compare | all `icmp` predicates |
-| Conversion | `trunc/zext/sext/bitcast/ptrtoint/inttoptr/sitofp/fptosi` (`uitofp`/`fptoui` rejected) |
+| Conversion | `trunc/zext/sext/bitcast/ptrtoint/inttoptr/sitofp/uitofp/fptosi/fptoui/fpext/fptrunc` |
 | SSA | `phi`, `select`, `freeze` (as `mov`) |
 | Memory | `alloca`, `load`, `store`, `getelementptr` |
 | Calls | direct `call` (defined functions or declared host functions) |
@@ -76,27 +86,40 @@ side-effect-free intrinsics are ignored; `llvm.trap` becomes `TRAP InternalError
 
 ## 3. Lowering Notes
 
-- **Registers**: `r0..r15` carry call arguments (free scratch between calls), `r13..r17` are
-  lowering temporaries, and SSA values use `r18..r255`. A function may have at most 238 SSA values;
-  more reports `E054` (no spilling).
+- **Registers/slots**: `r0..r15` carry call arguments, `r13..r17` are lowering temporaries, and
+  SSA values use `r18..r255`. A function may use at most **238 physical 32-bit slots**; i64/f64/p64
+  occupy two consecutive slots `(lo, hi)`, everything else one. More reports `E054` (no spilling).
+  `.func arity` is the slot count including hidden parameters, at most 16.
 - **Constants**: there is no load-immediate instruction, so values are built with
-  `ZERO` + `LLO` + `LHI`.
+  `ZERO` + `LLO` + `LHI`; 64-bit constants are split into halves.
 - **Narrow integers**: registers hold zero-extended values; signed `sdiv/srem/ashr` and signed
   comparisons sign-extend on demand; arithmetic results are masked to width; shift counts are
   masked to the type width.
-- **Memory**: the full address is computed in a register, then `LOAD/STO rD, rAddr, 0`. `i8/i16/i1`
-  use a 4-byte read-modify-write that preserves neighboring bytes.
-- **GEP**: struct field offsets and array element sizes are folded into a byte offset; dynamic
-  indices use `MUL` + `ADD`.
+- **i64**: add/sub/neg/bitwise/icmp are inline; mul/div/rem/shift use host helpers. Signed division
+  by zero and `INT64_MIN/-1` trap before the helper call.
+- **f64**: arithmetic, comparisons and conversions use host helpers; `fneg`/`fabs` flip the sign
+  bit inline. Out-of-range or NaN f64-to-int conversions trap `NumericConversion`.
+- **Memory**: the full address is computed in a register, then `LOAD/STO rD, rAddr, 0`. 64-bit
+  objects use two 4-byte accesses after checking `addr <= 0xFFFFFFF8`. `i8/i16/i1` use an
+  aligned-word read-modify-write (`addr & ~3`); i16 at `addr&3==3` splits into two byte RMWs.
+- **p64**: 64-bit value pairs; pointer arithmetic is 64-bit; dereferences require the high 32 bits
+  to be zero (otherwise `TRAP NullAccess`). `const_addr`/`mem_alloc` 32-bit addresses zero-extend to
+  `(addr, 0)`.
+- **GEP**: struct field offsets and array element sizes are folded into a byte offset; p32 uses the
+  low 32 bits, p64 uses 64-bit arithmetic; dynamic indices sign-extend to the pointer width.
 - **`alloca`**: lowers to `mem_alloc` (8-byte aligned, never freed). Dynamic counts multiply by the
-  element size first.
-- **Calls**: arguments go in `r0..r(n-1)`; `CALL` writes only its return value into the caller's
-  destination register, so SSA registers `r18..r255` survive calls.
-- **Control flow**: `phi` lowers to edge trampolines in each predecessor; `select` and `switch`
-  lower to compares and branches.
-- **Entry**: `main` by default; an entry with non-zero arity gets an arity-0 `__mote_entry` wrapper.
-- **Floats**: binary32 only; ordered/unordered `fcmp` predicates are composed from
-  `FEQ/FNE/FLT/FLE/FGT/FGE`.
+  element size first; 64-bit counts are rejected.
+- **Calls**: arguments go in `r0..r(n-1)` by slot; a hidden globals base and a hidden sret pointer
+  follow the user parameters.
+- **Control flow**: `phi` lowers to edge trampolines in each predecessor (pair-aware); `select` and
+  `switch` lower to compares and branches; a 2-slot `switch` is rejected.
+- **Entry**: `main` by default; a non-zero arity or runtime-globals initialization gets an arity-0
+  `__mote_entry` wrapper. An entry must not return a 64-bit value.
+- **Writable globals**: `const` by default (`W051`, relies on writable constant memory);
+  `runtime` stores them in a read-only template, initializes via `mem_alloc` +
+  `__mote_memcpy`, and passes a hidden base parameter to affected functions.
+- **Floats**: f32 uses the VM's binary32 instructions; f64 uses host `double` helpers
+  (`_lo`/`_hi` two-call convention).
 
 ## 4. Command Line
 
@@ -107,14 +130,21 @@ options:
   -o, --output FILE       output .mta (default: input with .mta; '-' = stdout)
       --entry NAME        entry function (default: main)
       --module-name NAME  META module name (default: input file stem)
+      --writable-globals=const|runtime
+                          writable global storage (default: const)
+      --host-manifest FILE
+                          write required host imports as name<TAB>arity
       --version | --help
 ```
 
 - `-` reads stdin; an explicit `-o` is then required.
 - The default output replaces the input extension with `.mta`; `-o -` writes stdout.
-- Input and output must not be the same path.
+- Input, output and the manifest must not share a path.
 - Before writing, the generated text is validated with `ASM::assemble`. A self-check failure is an
-  internal error (`E058`, exit 4); an out-of-range branch (assembler `E012`) maps to `E055` (exit 2).
+  internal error (`E058`, exit 4); `JZ/JNZ` overflow reports `E055`, `JMP` overflow reports `E060`
+  (exit 2).
+- `--host-manifest` lists every import actually used, including `const_addr`/`mem_alloc` and `_hi`
+  companions.
 
 Exit codes: `0` success, `1` usage, `2` input/translation error, `4` internal or I/O error.
 
@@ -122,32 +152,41 @@ Exit codes: `0` success, `1` usage, `2` input/translation error, `4` internal or
 
 | Code | Meaning | Exit |
 |---|---|---|
-| `E050` | `.ll` lexical/syntax error, or a non-32-bit datalayout | 2 |
+| `E050` | `.ll` lexical/syntax error, or invalid/conflicting datalayout | 2 |
 | `E051` | Unsupported type/instruction/intrinsic/construct | 2 |
-| `E052` | Missing, declared-only, or invalid entry | 2 |
+| `E052` | Missing, declared-only, 64-bit-returning, or invalid entry | 2 |
 | `E053` | Function/parameter/table limit or duplicate definition | 2 |
-| `E054` | Function needs more than 238 SSA registers | 2 |
+| `E054` | Function needs more than 238 physical slots | 2 |
 | `E055` | Branch exceeds the ±32 KiB JZ/JNZ range | 2 |
 | `E056` | Global/layout error (pointer initializer, packed/zero-sized type, ...) | 2 |
-| `E057` | Import conflict or invalid import name | 2 |
+| `E057` | Import conflict, invalid name, or `_hi` companion conflict | 2 |
 | `E058` | Generated `.mta` failed the assembler self-check | 4 |
 | `E059` | Internal invariant failure | 4 |
+| `E060` | `JMP` exceeds the int24 range | 2 |
+| `E061` | Slot arity exceeds 16 including hidden parameters | 2 |
+| `E062` | Internal 64-bit value/pair mismatch | 4 |
+
+Warning: `W051` writable globals rely on writable constant memory (`--writable-globals=const`).
 
 ## 6. Limits
 
 - No bitcode input, no direct `.mbc` output, no LLVM dependency.
-- No `i64`/`f64`, vectors, by-value aggregates, indirect calls/jumps, exceptions, atomics, varargs,
-  or debug `.loc`.
-- Non-null pointer initializers in globals need relocations; v1 rejects them (`E056`).
-- `alloca` uses `mem_alloc`, which never frees; an `alloca` in a loop keeps growing.
-- `JZ/JNZ` range is ±32 KiB; oversized functions report `E055` instead of using branch islands.
-- No register spilling: more than 238 SSA values in one function reports `E054`.
-- Writable globals depend on the current VM behavior that constant memory is writable.
-- `const_addr` and `mem_alloc` are host functions registered by the CLI or embedder; embedders must
-  register them.
-- `i8/i16` read-modify-write touches the containing 4-byte word; near a 64 KiB block boundary or the
-  end of memory this can raise `MEMORY_FAULT` (`mem_alloc` returns 8-byte-aligned memory, so heap
-  allocations are normally safe).
+- `i64`/`f64`/`p64` are supported; `i33`, `half`/`bfloat`/`fp128`, vectors, by-value aggregates,
+  indirect calls/jumps, exceptions, atomics, varargs and debug `.loc` remain unsupported.
+- `p64` is a 64-bit value pair in the 4 GiB VM; a non-zero high half traps on dereference.
+- Non-null pointer initializers in globals need relocations; they are rejected (`E056`).
+- `alloca` and sret buffers use `mem_alloc`, which never frees; an `alloca` in a loop keeps growing,
+  and each call to a 64-bit-returning function allocates an 8-byte sret buffer per frame.
+- `JZ/JNZ` range is ±32 KiB and `JMP` is ±8 MiB; overflow reports `E055`/`E060` instead of using
+  branch islands.
+- No register spilling: more than 238 physical slots in one function reports `E054`.
+- `--writable-globals=const` (the default) relies on writable constant memory;
+  `--writable-globals=runtime` does not, but only single-module programs are supported today
+  (cross-module hidden-base propagation through `moteln` is not implemented).
+- `const_addr`, `mem_alloc` and the i64/f64 helpers are host functions registered by the CLI or
+  embedder; embedders must register them (`--host-manifest` lists the requirements).
+- `i8/i16` use aligned-word RMW and never cross a 64 KiB block; i16 at a word end splits into two
+  byte RMWs.
 
 ## 7. Example
 

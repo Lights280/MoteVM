@@ -273,6 +273,21 @@ int Host::registerFunction(const std::string &name, int arity,
 
 `HOST::UNLINKED_IMPORT` 的诊断信息通过 `Host::unlinkedImportIndex()`、`unlinkedImportName()`、`unlinkedImportArity()` 读取。CLI 在加载期把它映射为退出码 2。
 
+### 7.6 moteir 生成的宿主契约
+
+由 `moteir` 生成的模块可能导入以下函数；`moteir --host-manifest FILE` 可列出实际清单
+（`name<TAB>arity`）：
+
+- `const_addr(index)` 与 `mem_alloc(size)`：地址与分配，契约见 [self/cli.md](self/cli.md)。
+- i64/f64 helper：`i64_mul_lo/hi`、`i64_sdiv_lo/hi`、`i64_shl_lo/hi`、`f64_add_lo/hi`、
+  `f64_cmp`、`i64_to_f64_lo/hi`、`f64_to_i64_lo/hi` 等。64 位结果采用 `_lo`/`_hi`
+  **两次调用**约定：两次调用使用同一组 `r0..r(arity-1)` 参数，分别返回低/高 32 位。
+- 用户声明的 `declare i64 @foo(...)` / `declare double @foo(...)`：除 `foo` 外还必须注册
+  `foo_hi`，两者 arity 相同（= 参数槽数）。
+- 返回 64 位值的**内部**函数不需要宿主注册：编译器使用隐藏 sret，调用方需要注册 `mem_alloc`。
+- helper 不得修改 `args`，不得抛出异常或重入 VM。
+- 参考实现见 `src/include/host_ref.hpp`（CLI 已注册同一张表）。
+
 ## 8. 燃料、中断与调试钩子
 
 | 能力 | `Host` 接口 | `Core` 接口 | 语义 |

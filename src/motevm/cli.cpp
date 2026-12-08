@@ -7,6 +7,7 @@
 #include "define.hpp"
 #include "disasm.hpp"
 #include "host.hpp"
+#include "host_ref.hpp"
 #include "memory.hpp"
 #include "parse.hpp"
 #include "workspace.hpp"
@@ -1275,6 +1276,15 @@ int CLI::run(const Options &options, std::ostream &out, std::ostream &err)
     {
         err << "internal error: cannot register the built-in host functions\n";
         return 4;
+    }
+    for (const HOST::REF::Registration &entry : HOST::REF::FUNCTIONS)
+    {
+        if (host.registerFunction(entry.name, entry.arity, entry.function, &hostState) !=
+            HOST::OK)
+        {
+            err << "internal error: cannot register the i64/f64 host helpers\n";
+            return 4;
+        }
     }
     if (workspace.hasRoot() && !registerFunctions(host, &hostState, FILE_FUNCTIONS))
     {

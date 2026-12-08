@@ -12,6 +12,9 @@ namespace CLI
         std::string output;
         std::string entry = "main";
         std::string moduleName;
+        std::string writableGlobals = "const";
+        bool hostManifestSet = false;
+        std::string hostManifest;
         std::string input;
     };
 

@@ -40,6 +40,9 @@
 | Function register count | 1..256 | `PARSE::Function::regcnt`, `ISA::REGISTER_COUNT` | Out of range returns `BAD_CONTENT`; exit code 2 |
 | Function arity | ≤16 and ≤`regcnt` | `PARSE::Function::arity` | Out of range returns `BAD_CONTENT`; exit code 2 |
 | Import arity | ≤16 | `PARSE::Import::arity` | Out of range returns `BAD_CONTENT`; exit code 2 |
+| moteir physical slots per function | 238 | `IR::MAX_SSA_SLOTS` | i64/f64/p64 use 2 slots; exceeding reports `E054` (exit 2) |
+| moteir slot arity | ≤16 including hidden globals base/sret | `IR::MAX_CALL_ARITY` | Exceeding reports `E061` (exit 2) |
+| moteir p64 dereference | High 32 bits must be zero | Dereference checks in `lower.cpp` | Non-zero high half traps `NullAccess`; out-of-range addresses trap `IndexOutOfBounds` |
 | Section count | ≥6, field maximum 65535 | `PARSE::Header::seccnt` (`word`) | Less than 6, or a section table past end of file, returns `BAD_FILE`; exit code 2 |
 | CODE instruction count | Even | 8 B alignment requirement in `parse.cpp` | Otherwise returns `BAD_CONTENT`; exit code 2 |
 

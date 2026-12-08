@@ -21,7 +21,7 @@ namespace IR
     inline constexpr int MAX_TYPE_DEPTH = 64;
     inline constexpr int MAX_CALL_ARITY = 16;
     inline constexpr int FIRST_SSA_REGISTER = 18; // r0-r15 args, r16-r17 temps
-    inline constexpr int MAX_SSA_REGISTERS = 256 - FIRST_SSA_REGISTER;
+    inline constexpr int MAX_SSA_SLOTS = 256 - FIRST_SSA_REGISTER;
 
     enum class TypeKind
     {
@@ -37,6 +37,18 @@ namespace IR
         Label,
         Metadata,
         Opaque
+    };
+
+    // Pointer width and integer/float alignment in bytes. Parsed from the
+    // module's "target datalayout"; defaults match a 32-bit i386 target.
+    struct DataLayout
+    {
+        unsigned pointerBits = 32;
+        unsigned pointerAlign = 4;
+        unsigned i64Align = 8;
+        unsigned f64Align = 8;
+
+        bool operator==(const DataLayout &) const = default;
     };
 
     struct Type;
@@ -73,8 +85,9 @@ namespace IR
 
         Kind kind = Kind::Local;
         std::string name;             // Local / Global
-        std::uint64_t intBits = 0;    // Int (32-bit two's complement in low bits)
-        std::uint32_t floatBits = 0;  // Float (binary32 bit pattern)
+        std::uint64_t intBits = 0;      // Int (two's complement in the low bits)
+        std::uint32_t floatBits = 0;    // Float (binary32 bit pattern)
+        std::uint64_t floatBits64 = 0;  // Double (binary64 bit pattern)
         std::string bytes;            // String (c"...")
         std::vector<Value> elements;  // Aggregate
         TypePtr sourceType;           // Gep source element type
@@ -126,7 +139,11 @@ namespace IR
             PtrToInt,
             IntToPtr,
             SIToFP,
+            UIToFP,
             FPToSI,
+            FPToUI,
+            FPExt,
+            FPTrunc,
             Phi,
             Select,
             Call,
@@ -143,6 +160,8 @@ namespace IR
         TypePtr resultType;           // conversion target type
         std::string result;           // %name, empty for void
         std::vector<Value> operands;
+        std::vector<TypePtr> indexTypes;   // getelementptr: index operand types
+        std::vector<TypePtr> operandTypes; // call: argument types (parallel to operands)
         std::string predicate;        // icmp/fcmp
         std::vector<Incoming> incoming; // phi
         std::string callee;           // call target (@name) or empty
@@ -194,15 +213,28 @@ namespace IR
     {
         std::string sourceName;
         bool hasDataLayout = false;
-        unsigned pointerBits = 32;
+        DataLayout dataLayout;
         std::vector<Global> globals;
         std::vector<Function> functions;
+    };
+
+    enum class WritableGlobals
+    {
+        Const,
+        Runtime
     };
 
     struct Options
     {
         std::string entry = "main";
         std::string moduleName;
+        WritableGlobals writableGlobals = WritableGlobals::Const;
+    };
+
+    struct ImportRequirement
+    {
+        std::string name;
+        int arity = 0;
     };
 
     // Parses textual LLVM IR into the subset model. Returns false and reports
@@ -212,10 +244,17 @@ namespace IR
     // Lowers a parsed module to Mote Assembly text. Returns false and reports
     // E051..E057 on unsupported semantics.
     bool lower(const Module &module, const Options &options, std::string &assembly,
-               TOOL::Diagnostics &diagnostics);
+               TOOL::Diagnostics &diagnostics,
+               std::vector<ImportRequirement> *imports = nullptr);
 
     // Structural type helpers shared by the parser and lowerer.
     bool sameType(const TypePtr &left, const TypePtr &right);
-    qword sizeOf(const TypePtr &type);   // 0 for unsupported/opaque
-    qword alignOf(const TypePtr &type);  // 1 minimum
+    qword sizeOf(const TypePtr &type, const DataLayout &dl);   // 0 for unsupported/opaque
+    qword alignOf(const TypePtr &type, const DataLayout &dl);  // 1 minimum
+
+    // Number of 32-bit registers a value of this type occupies: 2 for i64/f64
+    // and for pointers when the layout is 64-bit, 1 otherwise.
+    unsigned slotCount(const TypePtr &type, const DataLayout &dl);
+    bool isF32(const TypePtr &type);
+    bool isF64(const TypePtr &type);
 }

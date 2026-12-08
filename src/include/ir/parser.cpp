@@ -189,6 +189,15 @@ namespace
                word == "vscale_range" || word == "allocsize";
     }
 
+    // Attributes that change the calling convention. Silently dropping them
+    // would misread an ABI we do not implement.
+    bool isUnsupportedAbiAttribute(std::string_view word)
+    {
+        return word == "sret" || word == "byval" || word == "byref" ||
+               word == "inalloca" || word == "preallocated" ||
+               word == "swifterror" || word == "swiftself" || word == "swiftasync";
+    }
+
     bool isFlagWord(std::string_view word)
     {
         return word == "nsw" || word == "nuw" || word == "exact" ||
@@ -426,11 +435,20 @@ namespace
             else if (word == "float")
             {
                 type = makeType(TypeKind::Float);
+                type->bits = 32;
             }
-            else if (word == "double" || word == "half" || word == "bfloat" ||
-                     word == "fp128" || word == "x86_fp80" || word == "ppc_fp128")
+            else if (word == "double")
             {
                 type = makeType(TypeKind::Double);
+                type->bits = 64;
+            }
+            else if (word == "half" || word == "bfloat" || word == "fp128" ||
+                     word == "x86_fp80" || word == "ppc_fp128")
+            {
+                fail(cursor, "E051",
+                     "floating-point type '" + word +
+                         "' is not supported (only float and double)");
+                return nullptr;
             }
             else if (word == "ptr")
             {
@@ -519,6 +537,32 @@ namespace
                 type = std::move(function);
                 continue;
             }
+            if (cursor.acceptWord("addrspace"))
+            {
+                if (!cursor.acceptPunct('('))
+                {
+                    fail(cursor, "E050", "expected '(' after addrspace");
+                    return nullptr;
+                }
+                if (cursor.atEnd() || cursor.peek().kind != IR::Token::Kind::Integer)
+                {
+                    fail(cursor, "E050", "expected an address space number");
+                    return nullptr;
+                }
+                const std::uint64_t space = cursor.peek().intValue;
+                cursor.advance();
+                if (!cursor.acceptPunct(')'))
+                {
+                    fail(cursor, "E050", "expected ')' after addrspace");
+                    return nullptr;
+                }
+                if (space != 0)
+                {
+                    fail(cursor, "E051", "only the default address space is supported");
+                    return nullptr;
+                }
+                continue;
+            }
             if (cursor.acceptPunct('*'))
             {
                 TypePtr pointer = makeType(TypeKind::Pointer);
@@ -567,6 +611,16 @@ namespace
             if (isValueStartWord(token.text))
                 return;
             const std::string word = lowerAscii(token.text);
+            if (isUnsupportedAbiAttribute(word))
+            {
+                diagnostics_.error("E051", position(token),
+                                   "parameter attribute '" + word + "' is not supported");
+                failed_ = true;
+                cursor.advance();
+                if (cursor.isPunct('('))
+                    skipBalanced(cursor, '(', ')');
+                return;
+            }
             cursor.advance();
             if (cursor.isPunct('('))
             {
@@ -598,6 +652,16 @@ namespace
             if (isValueStartWord(token.text))
                 return;
             const std::string word = lowerAscii(token.text);
+            if (isUnsupportedAbiAttribute(word))
+            {
+                diagnostics_.error("E051", position(token),
+                                   "parameter attribute '" + word + "' is not supported");
+                failed_ = true;
+                cursor.advance();
+                if (cursor.isPunct('('))
+                    skipBalanced(cursor, '(', ')');
+                return;
+            }
             cursor.advance();
             if (cursor.isPunct('('))
             {
@@ -670,7 +734,25 @@ namespace
             return true;
         case IR::Token::Kind::Integer:
             cursor.advance();
-            if (expected != nullptr && expected->kind == TypeKind::Float)
+            if (expected != nullptr && expected->kind == TypeKind::Double)
+            {
+                out.kind = Value::Kind::Float;
+                if (token.hex)
+                {
+                    out.floatBits64 = token.negative
+                                          ? static_cast<std::uint64_t>(
+                                                ~token.intValue + 1ull)
+                                          : token.intValue;
+                }
+                else
+                {
+                    double value = static_cast<double>(token.intValue);
+                    if (token.negative)
+                        value = -value;
+                    out.floatBits64 = std::bit_cast<std::uint64_t>(value);
+                }
+            }
+            else if (expected != nullptr && expected->kind == TypeKind::Float)
             {
                 out.kind = Value::Kind::Float;
                 double value = 0.0;
@@ -681,6 +763,7 @@ namespace
                 if (token.negative)
                     value = -value;
                 out.floatBits = std::bit_cast<std::uint32_t>(static_cast<float>(value));
+                out.floatBits64 = std::bit_cast<std::uint64_t>(value);
             }
             else
             {
@@ -693,6 +776,7 @@ namespace
         case IR::Token::Kind::Float:
             out.kind = Value::Kind::Float;
             out.floatBits = token.floatBits;
+            out.floatBits64 = token.floatBits64;
             cursor.advance();
             return true;
         case IR::Token::Kind::String:
@@ -871,6 +955,7 @@ namespace
 
     bool Parser::parseConstantCast(Cursor &cursor, Value &out)
     {
+        const std::string op = cursor.peek().text;
         cursor.advance(); // ptrtoint / inttoptr / bitcast
         if (!cursor.acceptPunct('('))
             return fail(cursor, "E050", "expected '(' in a constant cast");
@@ -887,6 +972,37 @@ namespace
             return false;
         if (!cursor.acceptPunct(')'))
             return fail(cursor, "E050", "expected ')' after a constant cast");
+
+        const IR::DataLayout &dl = module_.dataLayout;
+        if (op == "ptrtoint")
+        {
+            if (source->kind != TypeKind::Pointer || target->kind != TypeKind::Int ||
+                target->bits != dl.pointerBits)
+                return fail(cursor, "E051",
+                            "constant ptrtoint width does not match the pointer layout");
+        }
+        else if (op == "inttoptr")
+        {
+            if (source->kind != TypeKind::Int || source->bits != dl.pointerBits ||
+                target->kind != TypeKind::Pointer)
+                return fail(cursor, "E051",
+                            "constant inttoptr width does not match the pointer layout");
+        }
+        else if (op == "bitcast")
+        {
+            const auto scalar = [](const TypePtr &type) {
+                return type != nullptr &&
+                       (type->kind == TypeKind::Int || type->kind == TypeKind::Float ||
+                        type->kind == TypeKind::Double ||
+                        type->kind == TypeKind::Pointer);
+            };
+            const qword sourceSize = IR::sizeOf(source, dl);
+            if (!scalar(source) || !scalar(target) || sourceSize == 0 ||
+                sourceSize != IR::sizeOf(target, dl))
+                return fail(cursor, "E051",
+                            "constant bitcast requires equal scalar widths");
+        }
+
         out = std::move(inner);
         return true;
     }
@@ -1205,6 +1321,9 @@ namespace
                     TypePtr countType = parseType(cursor, 0);
                     if (countType == nullptr)
                         return false;
+                    if (countType->kind == TypeKind::Int && countType->bits > 32)
+                        return fail(cursor, "E051",
+                                    "alloca element counts wider than 32 bits are not supported");
                     Value count;
                     if (!parseValue(cursor, countType, count))
                         return false;
@@ -1301,6 +1420,7 @@ namespace
                 Value index;
                 if (!parseValue(cursor, indexType, index))
                     return false;
+                out.indexTypes.push_back(std::move(indexType));
                 out.operands.push_back(std::move(index));
             }
         }
@@ -1417,7 +1537,8 @@ namespace
         else if (opcode == "trunc" || opcode == "zext" || opcode == "sext" ||
                  opcode == "bitcast" || opcode == "ptrtoint" ||
                  opcode == "inttoptr" || opcode == "sitofp" ||
-                 opcode == "uitofp" || opcode == "fptosi" || opcode == "fptoui")
+                 opcode == "uitofp" || opcode == "fptosi" || opcode == "fptoui" ||
+                 opcode == "fpext" || opcode == "fptrunc")
         {
             while (cursor.peek().kind == IR::Token::Kind::Identifier &&
                    (isFlagWord(cursor.peek().text) || cursor.peek().text == "nneg"))
@@ -1445,8 +1566,16 @@ namespace
                 out.op = IR::Instruction::Op::IntToPtr;
             else if (opcode == "sitofp")
                 out.op = IR::Instruction::Op::SIToFP;
+            else if (opcode == "uitofp")
+                out.op = IR::Instruction::Op::UIToFP;
             else if (opcode == "fptosi")
                 out.op = IR::Instruction::Op::FPToSI;
+            else if (opcode == "fptoui")
+                out.op = IR::Instruction::Op::FPToUI;
+            else if (opcode == "fpext")
+                out.op = IR::Instruction::Op::FPExt;
+            else if (opcode == "fptrunc")
+                out.op = IR::Instruction::Op::FPTrunc;
             else
                 return fail(cursor, "E051", "unsupported conversion '" + opcode + "'");
             out.type = std::move(source);
@@ -1564,6 +1693,7 @@ namespace
                     Value argument;
                     if (!parseValue(cursor, argumentType, argument))
                         return false;
+                    out.operandTypes.push_back(argumentType);
                     out.operands.push_back(std::move(argument));
                 }
                 if (!cursor.acceptPunct(','))
@@ -1813,10 +1943,19 @@ namespace
             return fail(cursor, "E050", "expected a datalayout string");
         const std::string &layout = cursor.peek().bytes;
         cursor.advance();
-        module_.hasDataLayout = true;
 
-        unsigned pointerBits = 32;
-        bool found = false;
+        IR::DataLayout parsed;
+        const auto alignFromBits = [](std::string_view text, unsigned &bytes) -> bool {
+            if (text.empty() || !isAllDigits(text))
+                return false;
+            const unsigned bits =
+                static_cast<unsigned>(std::strtoul(std::string(text).c_str(), nullptr, 10));
+            if (bits == 0 || bits % 8 != 0 || bits > 64)
+                return false;
+            bytes = bits / 8;
+            return true;
+        };
+
         std::size_t start = 0;
         while (start <= layout.size())
         {
@@ -1826,26 +1965,44 @@ namespace
             const std::string_view component(layout.data() + start, end - start);
             if (component.rfind("p:", 0) == 0 || component.rfind("p0:", 0) == 0)
             {
-                const std::size_t colon = component.find(':');
-                std::size_t numberStart = colon + 1;
-                std::size_t numberEnd = component.find(':', numberStart);
-                if (numberEnd == std::string_view::npos)
-                    numberEnd = component.size();
-                const std::string number(component.substr(numberStart, numberEnd - numberStart));
-                if (isAllDigits(number))
-                {
-                    pointerBits = static_cast<unsigned>(std::strtoul(number.c_str(), nullptr, 10));
-                    found = true;
-                }
+                const std::string_view rest = component.substr(component.find(':') + 1);
+                const std::size_t sep = rest.find(':');
+                const std::string_view sizeText = rest.substr(0, sep);
+                unsigned sizeBytes = 0;
+                if (!alignFromBits(sizeText, sizeBytes) ||
+                    (sizeBytes != 4 && sizeBytes != 8))
+                    return fail(cursor, "E050",
+                                "MoteVM supports only 32-bit or 64-bit pointers");
+                unsigned pointerAlign = sizeBytes;
+                if (sep != std::string_view::npos &&
+                    !alignFromBits(rest.substr(sep + 1), pointerAlign))
+                    return fail(cursor, "E050", "invalid pointer alignment in datalayout");
+                parsed.pointerBits = sizeBytes * 8;
+                parsed.pointerAlign = pointerAlign;
+            }
+            else if (component.rfind("i64:", 0) == 0)
+            {
+                unsigned alignment = 0;
+                if (!alignFromBits(component.substr(4), alignment))
+                    return fail(cursor, "E050", "invalid i64 alignment in datalayout");
+                parsed.i64Align = alignment;
+            }
+            else if (component.rfind("f64:", 0) == 0)
+            {
+                unsigned alignment = 0;
+                if (!alignFromBits(component.substr(4), alignment))
+                    return fail(cursor, "E050", "invalid f64 alignment in datalayout");
+                parsed.f64Align = alignment;
             }
             if (end == layout.size())
                 break;
             start = end + 1;
         }
-        module_.pointerBits = pointerBits;
-        if (found && pointerBits != 32)
-            return fail(cursor, "E050",
-                        "MoteVM requires 32-bit pointers; compile the input for a 32-bit target");
+
+        if (module_.hasDataLayout && !(module_.dataLayout == parsed))
+            return fail(cursor, "E050", "conflicting target datalayout declarations");
+        module_.dataLayout = parsed;
+        module_.hasDataLayout = true;
         return true;
     }
 

@@ -605,18 +605,23 @@ dependencies.
 moteir [options] <input.ll>
 ```
 
-- Input targets **32-bit pointers and `-O0`** clang output
-  (`clang --target=i386-unknown-none -S -emit-llvm -O0`); a `p:64:64` datalayout reports `E050`.
-- Supports `i1/i8/i16/i32`, `float`, 32-bit pointers, control flow, direct calls,
+- Input targets **32-bit or 64-bit pointers and `-O0`** clang output
+  (`clang --target=i386-unknown-none` or `x86_64-unknown-none`); `p:32:32`/`p:64:64` are accepted
+  and other widths report `E050`.
+- Supports `i1/i8/i16/i32/i64`, `float`/`double`, 32/64-bit pointers, control flow, direct calls,
   `alloca/load/store/GEP`, globals/strings, `phi/select/switch`, and generated
-  `memcpy/memset/memmove` helpers. It rejects `i64/f64`, vectors, by-value aggregates, indirect
-  calls, varargs, atomics and exceptions.
+  `memcpy/memset/memmove` helpers. p64 is a 64-bit value pair in the 4 GiB VM; a non-zero high half
+  traps on dereference. It still rejects `i33`, non-standard floats such as `half`, vectors,
+  by-value aggregates, indirect calls, varargs, atomics and exceptions.
 - The default output replaces the input extension with `.mta`; `-o -` writes stdout. `--entry NAME`
-  selects the entry (default `main`); `--module-name NAME` overrides the META module name.
+  selects the entry (default `main`); `--module-name NAME` overrides the META module name;
+  `--writable-globals=const|runtime` selects writable-global storage; `--host-manifest FILE` writes
+  a `name<TAB>arity` list.
 - The generated text is validated with `ASM::assemble` before writing; a self-check failure exits 4
-  (`E058`), and an out-of-range branch maps to `E055` (exit 2).
-- `const_addr`/`mem_alloc` are host functions registered by the CLI or embedder; writable globals
-  depend on the current behavior that constant memory is writable.
+  (`E058`), while `JZ/JNZ`/`JMP` overflow reports `E055`/`E060` (exit 2).
+- `const_addr`/`mem_alloc` and the i64/f64 helpers are host functions registered by the CLI or
+  embedder; writable globals default to writable constant memory (`W051`), and the `runtime` mode
+  uses `mem_alloc` plus a template copy.
 
 Exit codes: `0` success, `1` usage, `2` input/translation error, `4` internal or I/O error.
 See [self/moteir.md](self/moteir.md) for the support matrix, lowering rules, diagnostic codes and an

@@ -571,15 +571,19 @@ CLI 在加载模块前注册以下宿主函数。名字按字节精确匹配，a
 moteir [options] <input.ll>
 ```
 
-- 输入面向 **32 位指针、`-O0`** 的 clang 输出（`clang --target=i386-unknown-none -S -emit-llvm -O0`）；
-  `p:64:64` 的 datalayout 直接报 `E050`。
-- 支持 `i1/i8/i16/i32`、`float`、32 位指针、控制流、直接调用、`alloca/load/store/GEP`、全局/字符串、
-  `phi/select/switch`、`memcpy/memset/memmove` 辅助例程。拒绝 `i64/f64`、向量、按值聚合、
-  间接调用、varargs、原子操作与异常。
+- 输入面向 **32/64 位指针、`-O0`** 的 clang 输出（`clang --target=i386-unknown-none` 或
+  `x86_64-unknown-none`）；`p:32:32`/`p:64:64` 均接受，其他宽度报 `E050`。
+- 支持 `i1/i8/i16/i32/i64`、`float`/`double`、32/64 位指针、控制流、直接调用、
+  `alloca/load/store/GEP`、全局/字符串、`phi/select/switch`、`memcpy/memset/memmove` 辅助例程。
+  p64 是 4 GiB 地址空间上的 64 位值对；高 32 位非零的解引用直接 trap。
+  仍拒绝 `i33`、`half` 等非标准浮点、向量、按值聚合、间接调用、varargs、原子操作与异常。
 - 默认输出为输入扩展名替换成 `.mta`；`-o -` 写 stdout。`--entry NAME` 选择入口（默认 `main`），
-  `--module-name NAME` 覆盖 META 模块名。
-- 写出前用 `ASM::assemble` 自检；自检失败 exit 4（`E058`），分支超范围映射为 `E055`（exit 2）。
-- `const_addr`/`mem_alloc` 是 CLI 或嵌入方注册的宿主函数；可写全局依赖当前“常量内存可写”行为。
+  `--module-name NAME` 覆盖 META 模块名，`--writable-globals=const|runtime` 选择可写全局存储，
+  `--host-manifest FILE` 输出 `name<TAB>arity` 清单。
+- 写出前用 `ASM::assemble` 自检；自检失败 exit 4（`E058`），`JZ/JNZ`/`JMP` 超范围分别报
+  `E055`/`E060`（exit 2）。
+- `const_addr`/`mem_alloc` 以及 i64/f64 helper 是 CLI 或嵌入方注册的宿主函数；可写全局默认依赖
+  “常量内存可写”（`W051`），`runtime` 模式使用 `mem_alloc` + 模板复制。
 
 退出码：`0` 成功、`1` 用法、`2` 输入/翻译错误、`4` 内部或 I/O 错误。
 支持矩阵、降级规则、诊断码与示例见 [self/moteir.md](self/moteir.md)。

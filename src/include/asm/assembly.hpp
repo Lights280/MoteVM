@@ -195,5 +195,7 @@ namespace ASM
         std::size_t globalCount = 0;
         std::size_t importCount = 0;
         dword instructionCount = 0;
+        bool branchRangeExceeded = false; // JZ/JNZ int16 offset
+        bool jumpRangeExceeded = false;   // JMP int24 offset
     };
 }

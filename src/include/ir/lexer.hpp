@@ -30,6 +30,7 @@ namespace IR
         std::string text;
         std::uint64_t intValue = 0;
         std::uint32_t floatBits = 0;
+        std::uint64_t floatBits64 = 0; // exact binary64 value of a decimal literal
         bool negative = false;
         bool hex = false;
         unsigned hexDigits = 0;

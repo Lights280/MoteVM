@@ -531,7 +531,8 @@ namespace
     }
 
     bool encodeInstructions(ASM::Module &module, TOOL::Diagnostics &diagnostics,
-                            std::vector<ASM::ListingEntry> &listing)
+                            std::vector<ASM::ListingEntry> &listing,
+                            bool &branchRangeExceeded, bool &jumpRangeExceeded)
     {
         std::unordered_map<std::string, dword> functions;
         for (std::size_t i = 0; i < module.functions.size(); ++i)
@@ -595,6 +596,7 @@ namespace
                             ISA::INSTRUCTION_SIZE;
                         if (offset < -32768 || offset > 32767)
                         {
+                            branchRangeExceeded = true;
                             diagnostics.error("E012", instruction.b.position,
                                               "branch offset does not fit in int16");
                             return false;
@@ -628,6 +630,7 @@ namespace
                             ISA::INSTRUCTION_SIZE;
                         if (offset < -8388608 || offset > 8388607)
                         {
+                            jumpRangeExceeded = true;
                             diagnostics.error("E012", instruction.a.position,
                                               "jump offset does not fit in int24");
                             return false;
@@ -745,7 +748,9 @@ ASM::AssembleResult ASM::assemble(std::span<const byte> source, const Options &o
     }
 
     std::vector<ListingEntry> listing;
-    if (!encodeInstructions(module, diagnostics, listing))
+    if (!encodeInstructions(module, diagnostics, listing,
+                            AssembleResult.branchRangeExceeded,
+                            AssembleResult.jumpRangeExceeded))
     {
         AssembleResult.status = TOOL::INPUT;
         return AssembleResult;

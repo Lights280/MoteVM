@@ -321,6 +321,7 @@ bool IR::tokenizeLine(std::string_view line, int lineNumber, std::vector<Token> 
                 }
                 token.kind = Token::Kind::Float;
                 token.floatBits = std::bit_cast<std::uint32_t>(static_cast<float>(value));
+                token.floatBits64 = std::bit_cast<std::uint64_t>(value);
                 tokens.push_back(std::move(token));
                 continue;
             }
